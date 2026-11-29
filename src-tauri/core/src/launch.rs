@@ -1,6 +1,6 @@
 use crate::assets::ensure_assets;
 use crate::backend_sync::{sync_profile, SyncOutcome};
-use crate::config::{LauncherConfig, DEFAULT_SERVER_PORT, ServerConfigItem};
+use crate::config::{LauncherConfig, ServerConfigItem, DEFAULT_SERVER_PORT};
 use crate::download::{
     download_client, ensure_files, probe_client, write_atomic, DownloadItem, Expected,
 };
