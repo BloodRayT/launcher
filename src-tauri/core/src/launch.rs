@@ -1,6 +1,6 @@
 use crate::assets::ensure_assets;
 use crate::backend_sync::{sync_profile, SyncOutcome};
-use crate::config::{LauncherConfig, ServerConfigItem, DEFAULT_SERVER_PORT};
+use crate::config::{LauncherConfig, DEFAULT_SERVER_PORT};
 use crate::download::{
     download_client, ensure_files, probe_client, write_atomic, DownloadItem, Expected,
 };
@@ -1076,6 +1076,7 @@ pub fn run_game(plan: &LaunchPlan, reporter: &Reporter) -> Result<(), LauncherEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ServerConfigItem;
 
     #[test]
     fn loader_is_detected_from_the_profile_id() {
