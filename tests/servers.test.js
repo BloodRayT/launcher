@@ -10,7 +10,7 @@ test('serverAddress adds the port only when it is not the standard one', () => {
 });
 
 test('autoJoinState names the server the game will join', () => {
-  assert.equal(main.desc, 'NeoForge • 26.2');
+  assert.equal(main.desc, 'NeoForge • FenixCraft');
   const state = autoJoinState({ server: main, buildVersion: '26.2', enabled: true });
 
   assert.equal(state.enabled, true);

@@ -15,7 +15,7 @@ const DEFAULT_JVM_ARGS: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -X
 pub const PROFILES: [&str; 5] = [
     "26.2-iris-neoforge",
     "latest-vanilla",
-    "1.21.11-iris",
+    "1.21.1-iris-neoforge",
     "1.21.11-forge",
     "1.21.11-vanilla",
 ];
@@ -71,7 +71,7 @@ pub fn default_servers() -> Vec<ServerConfigItem> {
         server(
             "fenix-main",
             "FenixCraft",
-            "NeoForge • 26.2",
+            "NeoForge • FenixCraft",
             "play.fenixcraft.ru",
             "🦅",
             1000,

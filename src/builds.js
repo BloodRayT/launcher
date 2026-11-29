@@ -16,9 +16,9 @@ export const BUILDS = Object.freeze([
     desc: 'Всегда последняя официальная версия Minecraft. Скачанная версия запускается и без интернета.',
   },
   {
-    id: '1.21.11-iris', name: 'FenixClient', version: '1.21.11', loader: 'fabric', shaders: true,
-    caption: '1.21.11 · Fabric + Iris', banner: 'banners/client-fabric.webp',
-    desc: 'Лёгкий клиент на Fabric с Iris и Sodium: шейдеры и больше кадров в секунду.',
+    id: '1.21.1-iris-neoforge', name: 'Fenix 1.21.1', version: '1.21.1', loader: 'neoforge', shaders: true,
+    caption: '1.21.1 - NeoForge + Iris', banner: 'banners/client-fabric.webp',
+    desc: 'Сборка проекта Fenix на NeoForge 1.21.1 с шейдерами Iris. Моды раздаёт сервер сборок.',
   },
   {
     id: '1.21.11-forge', name: 'FenixClient', version: '1.21.11', loader: 'forge', shaders: false,

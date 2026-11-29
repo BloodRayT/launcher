@@ -3,7 +3,7 @@ import { escapeHtml, serverStatusLabel } from './utils.js';
 const DEFAULT_PORT = 25565;
 
 export const SERVER_DEFAULTS = Object.freeze([
-  { id: 'fenix-main', name: 'FenixCraft', desc: 'NeoForge • 26.2', ip: 'play.fenixcraft.ru', port: DEFAULT_PORT, icon: '🦅', maxDefault: 1000 },
+  { id: 'fenix-main', name: 'FenixCraft', desc: 'NeoForge • FenixCraft', ip: 'play.fenixcraft.ru', port: DEFAULT_PORT, icon: '🦅', maxDefault: 1000 },
   { id: 'fenix-mods', name: 'FenixTech', desc: 'NeoForge • 1.21.1', ip: 'tech.fenixcraft.ru', port: DEFAULT_PORT, icon: '⚙️', maxDefault: 500 },
 ]);
 
