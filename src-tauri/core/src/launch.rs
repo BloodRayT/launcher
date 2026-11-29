@@ -1,6 +1,6 @@
 use crate::assets::ensure_assets;
 use crate::backend_sync::{sync_profile, SyncOutcome};
-use crate::config::{LauncherConfig, DEFAULT_SERVER_PORT};
+use crate::config::{LauncherConfig, DEFAULT_SERVER_PORT, ServerConfigItem};
 use crate::download::{
     download_client, ensure_files, probe_client, write_atomic, DownloadItem, Expected,
 };
@@ -1344,9 +1344,20 @@ mod tests {
 
     #[test]
     fn quick_join_is_skipped_for_a_server_of_another_version() {
+        let mut custom = crate::config::default_servers();
+        custom.push(ServerConfigItem {
+            id: "fenix-mods".to_string(),
+            name: "FenixTech".to_string(),
+            desc: "NeoForge • 1.21.1".to_string(),
+            ip: "tech.fenixcraft.ru".to_string(),
+            port: 25565,
+            icon: "⚙️".to_string(),
+            max_default: 500,
+        });
         let config = LauncherConfig {
-            selected_version: "1.21.1-neoforge".to_string(),
-            selected_server: "play.fenixcraft.ru".to_string(),
+            selected_version: "26.2-neoforge".to_string(),
+            selected_server: "tech.fenixcraft.ru".to_string(),
+            custom_servers: custom,
             ..LauncherConfig::default()
         };
 

@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(config.selected_version, "latest-vanilla");
         assert_eq!(config.selected_server, "play.fenixcraft.ru");
         assert_eq!(config.custom_servers.len(), 2);
-        assert_eq!(config.custom_servers[0].desc, "NeoForge • 26.2");
+        assert_eq!(config.custom_servers[0].desc, "NeoForge • FenixCraft");
         assert_eq!(config.custom_servers[1], mine);
     }
 
