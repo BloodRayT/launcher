@@ -140,6 +140,30 @@ function bindBuildKeys() {
   });
 }
 
+/** Панель сборок скрыта, если пользователь не решил её показать. По умолчанию скрыта. */
+function buildsPanelHidden() {
+  return currentConfig.buildsHidden !== false;
+}
+
+function renderBuildsPanel() {
+  const hidden = buildsPanelHidden();
+  byId('hero-builds').classList.toggle('hidden', hidden);
+  const chip = byId('builds-chip');
+  chip.setAttribute('aria-pressed', String(hidden));
+  byId('builds-chip-dot').classList.toggle('is-on', hidden);
+  byId('builds-chip-text').textContent = hidden ? 'Показать сборки' : 'Скрыть сборки';
+}
+
+function bindBuildsChip() {
+  byId('builds-chip').addEventListener('click', async () => {
+    const hidden = !buildsPanelHidden();
+    currentConfig = { ...currentConfig, buildsHidden: hidden };
+    renderBuildsPanel();
+    await persistConfig({ buildsHidden: hidden });
+    if (hidden) await selectBuild('1.21.1-iris-neoforge');
+  });
+}
+
 // --- Новости ---
 
 let newsPosts = [];
@@ -679,6 +703,7 @@ function resetPlayState() {
 async function startGame() {
   await flushSave();
   await pendingSave;
+  if (buildsPanelHidden()) await selectBuild('1.21.1-iris-neoforge');
   setPlayState('Подготовка…', true);
   byId('progress-status').textContent = 'Проверка файлов…';
   byId('progress-percent').textContent = '';
@@ -933,11 +958,14 @@ async function start() {
   bindConsole();
   bindGameEvents();
   bindBuildKeys();
+  bindBuildsChip();
 
   currentConfig = await invoke('get_config');
+  if (buildsPanelHidden() && currentConfig.selectedVersion !== '1.21.1-iris-neoforge') { currentConfig = { ...currentConfig, selectedVersion: '1.21.1-iris-neoforge' }; persistConfig({ selectedVersion: '1.21.1-iris-neoforge' }); }
   accountTab = isMs() ? 'microsoft' : isEly() ? 'ely' : 'offline';
   renderBuilds();
   renderHero(false);
+  renderBuildsPanel();
   bindSettings();
   heroVideo = bindHeroVideo({ hero: document.querySelector('.hero'), video: byId('hero-video'), chip: byId('hero-anim-chip'), dot: byId('hero-anim-dot') });
   heroVideo.update(selectedBuild());

@@ -7,7 +7,7 @@
 export const BUILDS = Object.freeze([
   {
     id: '26.2-iris-neoforge', name: 'FenixCraft', version: '26.2', loader: 'neoforge', shaders: true,
-    caption: '26.2 · NeoForge + Iris', banner: 'banners/fenixcraft.webp', video: 'banners/fenixcraft.mp4', backend: true,
+    caption: '26.2 · NeoForge + Iris', banner: 'banners/client-fabric.webp', backend: true,
     desc: 'Погрузись в новый мир ярких эмоций и приключений. Твоя уникальная история начинается здесь!',
   },
   {
@@ -17,7 +17,7 @@ export const BUILDS = Object.freeze([
   },
   {
     id: '1.21.1-iris-neoforge', name: 'Fenix 1.21.1', version: '1.21.1', loader: 'neoforge', shaders: true,
-    caption: '1.21.1 - NeoForge + Iris', banner: 'banners/client-fabric.webp',
+    caption: '1.21.1 - NeoForge + Iris', banner: 'banners/fenixcraft.webp', video: 'banners/fenixcraft.mp4',
     desc: 'Сборка проекта Fenix на NeoForge 1.21.1 с шейдерами Iris. Моды раздаёт сервер сборок.',
   },
   {

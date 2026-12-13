@@ -180,6 +180,9 @@ pub struct LauncherConfig {
     /// Передавать ли игре пользовательские аргументы. Выключенные остаются в настройках.
     #[serde(default = "default_custom_args_enabled")]
     pub custom_args_enabled: bool,
+    /// Скрыта ли панель сборок на главном экране. По умолчанию скрыта: тогда всегда запускается Fenix 1.21.1.
+    #[serde(default = "default_builds_hidden")]
+    pub builds_hidden: bool,
     /// Дополнительные аргументы Minecraft, например `--fullscreen`.
     #[serde(default)]
     pub game_args: String,
@@ -199,6 +202,10 @@ pub struct LauncherConfig {
 }
 
 fn default_custom_args_enabled() -> bool {
+    true
+}
+
+fn default_builds_hidden() -> bool {
     true
 }
 
@@ -246,6 +253,7 @@ impl Default for LauncherConfig {
             skin_data: String::new(),
             auto_join: default_auto_join(),
             custom_args_enabled: default_custom_args_enabled(),
+            builds_hidden: default_builds_hidden(),
             game_args: String::new(),
             ely_username: String::new(),
             ely_uuid: String::new(),

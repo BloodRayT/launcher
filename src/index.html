@@ -202,6 +202,10 @@
                 <span id="hero-anim-dot" class="autojoin-dot" aria-hidden="true"></span>
                 <span>Анимация</span>
               </button>
+              <button id="builds-chip" class="autojoin" aria-pressed="true" title="Скрыть или показать список сборок">
+                <span id="builds-chip-dot" class="autojoin-dot is-on" aria-hidden="true"></span>
+                <span id="builds-chip-text">Показать сборки</span>
+              </button>
             </div>
 
             <div id="progress-container" class="hidden progress-panel" role="status" aria-live="polite">
@@ -213,7 +217,7 @@
             </div>
           </div>
 
-          <div class="hero-builds">
+          <div class="hero-builds" id="hero-builds">
             <h2 class="builds-heading">Сборки</h2>
             <div id="build-strip" class="build-strip" role="radiogroup" aria-label="Сборка для запуска"></div>
           </div>
