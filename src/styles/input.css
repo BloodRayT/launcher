@@ -1238,7 +1238,7 @@ aside.glass-rail { border-color: rgba(255, 255, 255, 0.14) !important; }
   color: #cbd5e1;
 }
 
-/* Тип входа: кнопка на всю ширину карточки, меню открывается вниз поверх блоков ниже. */
+/* Тип входа: кнопка на всю ширину карточки, меню открывается вверх — карточка у нижнего края окна, вниз места нет. */
 .account-picker { position: relative; }
 
 .account-picker-button {
@@ -1252,8 +1252,8 @@ aside.glass-rail { border-color: rgba(255, 255, 255, 0.14) !important; }
 }
 
 .account-menu {
-  top: calc(100% + 0.4rem);
-  bottom: auto;
+  top: auto;
+  bottom: calc(100% + 0.4rem);
   left: 0;
   right: 0;
   width: auto;
