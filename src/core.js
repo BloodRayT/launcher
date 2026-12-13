@@ -62,6 +62,9 @@ const previewResponses = {
   get_launcher_releases: () => [],
   check_launcher_update: () => ({ updateAvailable: false }),
   ms_login_available: () => false,
+  ms_login_start: () => ({ userCode: 'PREVIEW-1234', verificationUri: 'https://www.microsoft.com/link' }),
+  ms_login_cancel: () => ({}),
+  ms_logout: () => previewResponses.get_config(),
   save_launcher_config: (args) => args.newConfig,
 };
 

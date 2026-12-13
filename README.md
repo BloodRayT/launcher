@@ -118,16 +118,67 @@ Refresh-токен хранится в системном хранилище (н
 
 ```text
 launcher/
-├── .github/workflows/      # CI и сборка релизов
-├── backend/                # Сервер сборок (FastAPI), файлы сборок в storage/
-├── scripts/                # Проверка совпадения версий
-├── src/                    # Интерфейс
+├── .github/workflows/      # ci.yml (тесты/lint), release.yml (сборка по тегу vX.Y.Z)
+├── backend/                # Сервер сборок (FastAPI)
+│   ├── app.py              #   /api/launcher: health, news, twitch, servers, manifest/<профиль>, files
+│   ├── feeds.py            #   Новости VK и статус Twitch (токены только на сервере)
+│   ├── skins.py            #   Каталог скинов Ely.by
+│   ├── updates.py          #   Зеркалирование установщика лаунчера из GitHub Releases
+│   ├── deploy/             #   install.sh (Ubuntu 24 + Docker), sync_downloads.py
+│   ├── storage/<сборка>/   #   Файлы сборок: mods, shaderpacks, resourcepacks, config, options.txt
+│   └── tests/              #   pytest
+├── scripts/check-versions.mjs  # Совпадение версий в 3 файлах + заголовок RELEASE_NOTES.md
+├── src/                    # Интерфейс (HTML + ES-модули, без сборки, кроме Tailwind)
+│   ├── index.html          #   Одна страница: Главная/Магазин/Настройки/FAQ/Консоль
+│   ├── renderer.js         #   Главный контроллер: вкладки, профиль, запуск игры, новости, серверы
+│   ├── builds.js           #   Список сборок (id обязан совпадать с PROFILES в config.rs)
+│   ├── core.js             #   Обёртка invoke() к Tauri + заглушки для браузерного превью
+│   ├── servers.js          #   Серверы проекта, автозаход (версию берёт из описания сервера)
+│   ├── versions.js         #   Выпадающий список «Любая версия» (своя версия Майнкрафта)
+│   ├── ely-account.js      #   Вход Ely.by (логин/пароль)
+│   ├── skin.js / skin-catalog*.js / avatar.js  # 3D-персонаж и выбор скина
+│   ├── launch-options.js   #   Аргументы JVM/игры в настройках
+│   ├── shop.js / news.js / modal.js / updates.js / console.js / storage.js / utils.js
+│   ├── wallpaper.js        #   Живой фон (background.mp4), embers.js, motion.js, hero-video.js
+│   ├── styles/input.css    #   Токены темы и весь CSS; tailwind.css собирается из него
+│   ├── fonts/, vendor/     #   Локальные шрифты и skinview3d (CSP запрещает внешние скрипты)
+│   └── banners/, background.jpg/.mp4, logo.webp
 ├── src-tauri/
-│   ├── core/               # fenix-core: скачивание, проверка, запуск игры и тесты
-│   ├── src/                # Команды Tauri, новости, статус серверов
-│   └── tauri.conf.json     # Окно, CSP, сборка
-└── tests/                  # Тесты интерфейса
+│   ├── src/main.rs         #   Окно, регистрация команд Tauri, запуск игры, автообновление
+│   ├── src/accounts.rs     #   Команды аккаунтов: Microsoft (device code), Ely.by, офлайн
+│   ├── src/feeds.rs        #   Команды новостей/серверов/Twitch для интерфейса
+│   ├── src/skins.rs        #   Команды скинов
+│   ├── core/               # Крейт fenix-core (без Tauri, тестируется отдельно)
+│   │   └── src/
+│   │       ├── config.rs       # Конфиг, список сборок PROFILES, миграция старых настроек
+│   │       ├── microsoft.rs    # Microsoft device code → Xbox → Minecraft token/профиль
+│   │       ├── ely.rs          # Ely.by + authlib-injector для серверов с Ely
+│   │       ├── launch.rs       # Сборка командной строки Java, автозаход на сервер
+│   │       ├── instances.rs    # Отдельные папки сборок instances/<профиль>
+│   │       ├── download.rs / assets.rs / libraries.rs / versions.rs / java.rs
+│   │       ├── neoforge.rs / mods.rs / backend_sync.rs  # Загрузчики и синхронизация модов с бекенда
+│   │       ├── news.rs / ping.rs / updater.rs / network.rs
+│   │       ├── safety.rs       # Пути из внешних данных не выходят за папку игры
+│   │       ├── errors.rs / reporter.rs / skin_loader.rs
+│   │       └── lib.rs          # Карта модулей крейта
+│   ├── installer/installer.nsi
+│   ├── Cargo.toml          # Версия пакета (третья копия версии, см. check-versions)
+│   └── tauri.conf.json     # Версия, окно 1280×800 без рамок, CSP
+├── tests/                  # JS-тесты интерфейса (node --test)
+├── package.json            # Версия (первая копия), скрипты сборки
+├── RELEASE_NOTES.md        # Записи по версиям; верхний заголовок обязан совпадать с версией
+└── update.md               # Журнал изменений по версиям (что сделано в каждой)
 ```
+
+### Как всё связано
+
+* **Версии** дублируются в `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (+ git-тег `vX.Y.Z`) и в верхнем заголовке `RELEASE_NOTES.md`. Проверяет `npm run check:versions` и CI.
+* **Сборки:** id сборок в `src/builds.js` должны совпадать с `PROFILES` в `src-tauri/core/src/config.rs` (проверяет JS-тест). Файлы подкачиваются с бекенда по `/api/launcher/manifest/<id>` (SHA-256), чужие моды удаляются (`enforce_mods`).
+* **Данные игрока:** `%APPDATA%\.fenixcraft` (конфиг всегда там) или выбранная папка игры; сборки — `instances/<профиль>` со своими модами/мирами, версии/библиотеки/Java общие.
+* **Аккаунты:** три типа — «Пиратка» (офлайн, ник сразу), «Ely.by» (логин/пароль, authlib-injector), «Лицензия» (Microsoft device code, refresh-токен в OS keyring, игровой токен только в памяти). Тип хранится в конфиге (`accountType`, `msUuid`, `elyUuid`); токены на диск не пишутся.
+* **Автозаход на сервер:** версия сервера берётся из его описания (напр. «NeoForge • 1.21.1»); если версия не совпала со сборкой — автозаход пропускается с предупреждением, чтобы не было «устаревшего клиента».
+* **Сервер проекта** (`play.fenixcraft.ru`, NeoForge 1.21.1) принимает все три типа входа через серверный мод MixAuth (`mixauth-1.21.1-1.3.3-ely.1.jar`): пиратку, лицензию (проверка Mojang `hasJoined`) и Ely.by.
+* **Безопасность:** CSP `script-src 'self'`, все файлы проверяются по хэшу до замены, установщик обновлений — только из релизов этого репозитория (SHA-256 приходит из Rust, не из UI).
 
 ## 🤝 Сообщество и контакты
 

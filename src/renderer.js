@@ -13,6 +13,7 @@ import { openSkinCatalog } from './skin-catalog.js';
 import { bindHeroVideo } from './hero-video.js';
 import { CLOSE_AFTER_LAUNCH_MS, applyMotion, isCloseAfterLaunch, isMotionOff, setCloseAfterLaunch, setMotionOff } from './motion.js';
 import { bindElyAccount, isElySignedIn, renderElyBox } from './ely-account.js';
+import { bindMsAccount, isMsSignedIn, renderMsBox } from './ms-account.js';
 import { checkForUpdates } from './updates.js';
 import { bindAvatar } from './avatar.js';
 import { closeGlassModal, openGlassModal, openModalKind, replaceModalBody } from './modal.js';
@@ -527,8 +528,18 @@ function isEly() {
   return isElySignedIn(currentConfig);
 }
 
+function isMs() {
+  return isMsSignedIn(currentConfig);
+}
+
+const ACCOUNT_TAB_LABELS = { offline: 'Пиратка', ely: 'Ely.by', microsoft: 'Лицензия' };
+
+function activeAccountTab() {
+  return isMs() ? 'microsoft' : isEly() ? 'ely' : accountTab;
+}
+
 function displayName() {
-  return isEly() ? currentConfig.elyUsername : currentConfig.username;
+  return isMs() ? currentConfig.msUsername : isEly() ? currentConfig.elyUsername : currentConfig.username;
 }
 
 function renderProfile() {
@@ -537,8 +548,11 @@ function renderProfile() {
   });
   byId('sidebar-offline-box').classList.toggle('hidden', accountTab !== 'offline');
   byId('sidebar-ely-box').classList.toggle('hidden', accountTab !== 'ely');
+  byId('sidebar-ms-box').classList.toggle('hidden', accountTab !== 'microsoft');
+  byId('account-picker-label').textContent = ACCOUNT_TAB_LABELS[accountTab];
   renderElyBox(currentConfig);
-  byId('sidebar-account-type').textContent = isEly() ? 'Ely.by' : 'Пиратка';
+  renderMsBox(currentConfig);
+  byId('sidebar-account-type').textContent = isMs() ? 'Лицензия' : isEly() ? 'Ely.by' : 'Пиратка';
   byId('sidebar-username').textContent = displayName() || 'Новый игрок';
   const nickInput = byId('sidebar-nick-input');
   if (document.activeElement !== nickInput) nickInput.value = currentConfig.username || '';
@@ -555,8 +569,36 @@ function flashAuthMessage(text) {
 
 function bindProfile() {
   bindAvatar({ current: currentConfig.avatarData, save: (avatarData) => persistConfig({ avatarData }), notify: flashAuthMessage });
+
+  // Выпадающий список типа входа: открытие по кнопке, закрытие по выбору, клику снаружи и Escape.
+  const accountPicker = document.querySelector('.account-picker');
+  const accountButton = byId('btn-account-picker');
+  const accountMenu = byId('account-menu');
+  const closeAccountMenu = () => {
+    accountMenu.classList.add('hidden');
+    accountButton.setAttribute('aria-expanded', 'false');
+  };
+  accountButton.addEventListener('click', () => {
+    const open = !accountMenu.classList.contains('hidden');
+    accountMenu.classList.toggle('hidden', open);
+    accountButton.setAttribute('aria-expanded', String(!open));
+    if (!open) accountMenu.querySelector('[aria-pressed="true"]')?.focus();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!accountPicker.contains(event.target)) closeAccountMenu();
+  });
+  accountPicker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeAccountMenu();
+      accountButton.focus();
+    }
+  });
+
   document.querySelectorAll('[data-account-tab]').forEach((tab) => {
-    tab.addEventListener('click', () => selectAccountTab(tab.dataset.accountTab));
+    tab.addEventListener('click', () => {
+      closeAccountMenu();
+      selectAccountTab(tab.dataset.accountTab);
+    });
   });
 
   // Ник применяется сразу, как только он становится допустимым.
@@ -580,7 +622,21 @@ function bindProfile() {
     notify: flashAuthMessage,
     onChange: async (config) => {
       currentConfig = config;
-      accountTab = isEly() ? 'ely' : accountTab;
+      accountTab = activeAccountTab();
+      elyTextures = null;
+      refreshProfileViews();
+      await applySkin();
+    },
+  });
+
+  bindMsAccount({
+    invoke,
+    listen: tauriEvent ? (event, handler) => tauriEvent.listen(event, handler) : null,
+    openUrl,
+    notify: flashAuthMessage,
+    onChange: async (config) => {
+      currentConfig = config;
+      accountTab = activeAccountTab();
       elyTextures = null;
       refreshProfileViews();
       await applySkin();
@@ -593,14 +649,16 @@ function refreshProfileViews() {
   byId('shop-grid').innerHTML = shopGridHtml(displayName());
 }
 
-/** Вкладка «Пиратка» переключает игру на ник, вкладка «Ely.by» — на вход Ely.by, если он уже выполнен. */
+/** Тип «Пиратка» переключает игру на ник, «Ely.by» и «Лицензия» — на сохранённые аккаунты этих типов. */
 async function selectAccountTab(tab) {
   accountTab = tab;
   byId('sidebar-auth-msg').textContent = '';
-  if (tab === 'offline' && isEly()) {
+  if (tab === 'offline' && (isEly() || isMs())) {
     await persistConfig({ accountType: 'offline' });
   } else if (tab === 'ely' && currentConfig.elyUuid && !isEly()) {
     await persistConfig({ accountType: 'ely' });
+  } else if (tab === 'microsoft' && currentConfig.msUuid && !isMs()) {
+    await persistConfig({ accountType: 'microsoft' });
   }
   refreshProfileViews();
   await applySkin();
@@ -877,7 +935,7 @@ async function start() {
   bindBuildKeys();
 
   currentConfig = await invoke('get_config');
-  accountTab = isEly() ? 'ely' : 'offline';
+  accountTab = isMs() ? 'microsoft' : isEly() ? 'ely' : 'offline';
   renderBuilds();
   renderHero(false);
   bindSettings();

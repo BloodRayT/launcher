@@ -799,6 +799,16 @@ aside.glass-rail { border-color: rgba(255, 255, 255, 0.14) !important; }
   transition: opacity 220ms, filter 220ms;
 }
 
+/* Заголовки колонок одной высоты: поля JVM и Minecraft выровнены по одной линии. */
+.custom-args-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 1.4rem;
+}
+
+.custom-args .field { height: 2.5rem; }
+
 .custom-args-preview { display: none; }
 
 /* Выключено: поля свёрнуты в серую строку, как закомментированный код. */
@@ -1228,11 +1238,53 @@ aside.glass-rail { border-color: rgba(255, 255, 255, 0.14) !important; }
   color: #cbd5e1;
 }
 
-.account-tab { color: #94a3b8; }
+/* Тип входа: кнопка на всю ширину карточки, меню открывается вниз поверх блоков ниже. */
+.account-picker { position: relative; }
 
-.account-tab[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--accent-ink);
+.account-picker-button {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 0.45rem 0.6rem;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.account-menu {
+  top: calc(100% + 0.4rem);
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  z-index: 60;
+  padding: 0.35rem;
+}
+
+.account-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.42rem 0.55rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  color: #d5dde5;
+  cursor: pointer;
+}
+
+.account-option:hover,
+.account-option:focus { outline: none; color: #ffffff; background: rgba(255, 255, 255, 0.07); }
+.account-option[aria-pressed='true'] { color: #ffffff; background: rgba(16, 185, 129, 0.22); box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35); }
+
+.account-option-name { display: block; font-weight: 600; }
+
+.account-option-caption {
+  display: block;
+  font-size: 0.62rem;
+  color: #8fa3b5;
 }
 
 .selectable-console {

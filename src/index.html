@@ -82,7 +82,7 @@
       </nav>
 
       <!-- Профиль игрока -->
-      <div class="p-3 rounded-xl glass-card space-y-2.5 w-full overflow-hidden shrink-0">
+      <div class="p-3 rounded-xl glass-card space-y-2.5 w-full shrink-0">
         <div class="flex items-center gap-3">
           <div class="relative group cursor-pointer shrink-0" id="avatar-container" title="Сменить аватарку" role="button" tabindex="0" aria-label="Сменить аватарку">
             <img id="sidebar-avatar-img" src="logo.webp" alt="" class="w-11 h-11 rounded-full object-cover ring-2 ring-emerald-500/70 group-hover:brightness-75 transition" />
@@ -97,9 +97,17 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#080d11] border border-white/10" role="group" aria-label="Тип входа">
-          <button data-account-tab="offline" class="account-tab py-1 rounded-md text-xs font-semibold transition">Пиратка</button>
-          <button data-account-tab="ely" class="account-tab py-1 rounded-md text-xs font-semibold transition">Ely.by</button>
+        <!-- Тип входа: выпадающий список как у выбора версии -->
+        <div class="account-picker">
+          <button id="btn-account-picker" type="button" class="version-picker-button account-picker-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="account-menu">
+            <span id="account-picker-label">Пиратка</span>
+            <svg class="icon icon-sm version-picker-caret" aria-hidden="true"><use href="#i-caret"/></svg>
+          </button>
+          <div id="account-menu" class="version-menu account-menu hidden" role="listbox" aria-label="Тип входа">
+            <button type="button" role="option" data-account-tab="offline" aria-pressed="true" class="account-option"><span class="account-option-name">Пиратка</span><span class="account-option-caption">Ник без пароля</span></button>
+            <button type="button" role="option" data-account-tab="ely" aria-pressed="false" class="account-option"><span class="account-option-name">Ely.by</span><span class="account-option-caption">Аккаунт и скин Ely.by</span></button>
+            <button type="button" role="option" data-account-tab="microsoft" aria-pressed="false" class="account-option"><span class="account-option-name">Лицензия</span><span class="account-option-caption">Microsoft · Mojang</span></button>
+          </div>
         </div>
 
         <div id="sidebar-offline-box" class="space-y-1.5 w-full">
@@ -120,6 +128,24 @@
           <div id="ely-signed" class="hidden space-y-1.5">
             <p class="text-[11px] text-slate-400 text-center truncate">Аккаунт <strong id="ely-signed-name" class="text-white"></strong></p>
             <button id="btn-ely-logout" type="button" class="btn-ghost w-full text-xs py-1.5">Выйти из Ely.by</button>
+          </div>
+        </div>
+
+        <!-- Вход по лицензии Microsoft: код с экрана вводится на странице Microsoft, токен не сохраняется на диск -->
+        <div id="sidebar-ms-box" class="w-full hidden">
+          <div id="ms-login-box" class="space-y-1.5">
+            <button id="btn-ms-login" type="button" class="btn-primary w-full text-xs py-1.5">Войти через Microsoft</button>
+            <div id="ms-device" class="hidden space-y-1.5 text-center">
+              <p class="text-[11px] text-slate-400">Введите код на странице Microsoft:</p>
+              <p><strong id="ms-code" class="text-sm tracking-widest text-emerald-300"></strong></p>
+              <p id="ms-uri" class="text-[10px] text-slate-500 truncate"></p>
+              <button id="btn-ms-open" type="button" class="btn-ghost w-full text-xs py-1.5">Открыть страницу Microsoft</button>
+              <button id="btn-ms-cancel" type="button" class="text-link text-[10px] w-full text-center">Отмена</button>
+            </div>
+          </div>
+          <div id="ms-signed" class="hidden space-y-1.5">
+            <p class="text-[11px] text-slate-400 text-center truncate">Аккаунт <strong id="ms-signed-name" class="text-white"></strong></p>
+            <button id="btn-ms-logout" type="button" class="btn-ghost w-full text-xs py-1.5">Выйти из Microsoft</button>
           </div>
         </div>
 
@@ -277,14 +303,16 @@
           <!-- Выключенные аргументы сохраняются, но не передаются игре: блок сворачивается, как закомментированный код -->
           <div id="custom-args" class="custom-args">
             <div>
-              <div class="flex items-center justify-between">
+              <div class="custom-args-head">
                 <label for="cfg-args" class="text-xs text-slate-400">Аргументы JVM</label>
                 <button id="btn-reset-args" type="button" class="text-link text-[11px]">Вернуть стандартные</button>
               </div>
               <input id="cfg-args" type="text" class="field mt-1 font-mono" placeholder="-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC …" />
             </div>
             <div>
-              <label for="cfg-game-args" class="text-xs text-slate-400">Аргументы Minecraft</label>
+              <div class="custom-args-head">
+                <label for="cfg-game-args" class="text-xs text-slate-400">Аргументы Minecraft</label>
+              </div>
               <input id="cfg-game-args" type="text" class="field mt-1 font-mono" placeholder="Например --fullscreen" />
             </div>
             <p id="custom-args-preview" class="custom-args-preview font-mono" aria-hidden="true"></p>
@@ -377,12 +405,12 @@
 
         <section class="space-y-2" aria-labelledby="faq-new">
           <h3 id="faq-new" class="text-base font-bold text-white">Вопросы новичков</h3>
-          <details class="glass-card faq-item"><summary>Как начать играть?</summary><p>Выберите «Пиратка» и введите ник либо войдите через «Ely.by». Затем выберите сборку внизу баннера на главной и нажмите «Играть». Первая загрузка занимает несколько минут: лаунчер сам скачает игру и Java.</p></details>
+          <details class="glass-card faq-item"><summary>Как начать играть?</summary><p>Выберите тип входа в профиле: «Пиратка» и ник, «Ely.by» либо «Лицензия» (Microsoft). Затем выберите сборку внизу баннера на главной и нажмите «Играть». Первая загрузка занимает несколько минут: лаунчер сам скачает игру и Java.</p></details>
           <details class="glass-card faq-item"><summary>Какую сборку выбрать?</summary><p>FenixCraft — сборка для основного сервера: NeoForge 26.2 с Iris, моды раздаёт сервер сборок. Vanilla всегда запускает последнюю официальную версию игры и работает без интернета, если уже скачана. FenixClient — клиенты на 1.21.11 с Fabric, Forge или без загрузчика. Любую другую версию можно выбрать справа от кнопки «Играть».</p></details>
           <details class="glass-card faq-item"><summary>Как сразу попасть на сервер?</summary><p>Выберите сервер в правой панели. Под кнопкой «Играть» появится «Сразу на сервер»: после запуска игра сама подключится к нему. Нажмите на эту надпись или снимите галочку в настройках, чтобы попадать в главное меню игры. Кнопка «IP» в карточке сервера копирует его адрес.</p></details>
           <details class="glass-card faq-item"><summary>Как поиграть на другой версии Minecraft?</summary><p>Нажмите «Любая версия» справа от кнопки «Играть» и выберите версию из списка. Чтобы в списке появились Fabric, Forge и NeoForge, включите в настройках «Отображать модифицированные». Версия скачается при первом запуске.</p></details>
           <details class="glass-card faq-item"><summary>Какие требования к нику?</summary><p>От 3 до 16 символов: латинские буквы, цифры и знак подчёркивания. Русские буквы и пробелы использовать нельзя.</p></details>
-          <details class="glass-card faq-item"><summary>Чем отличаются «Пиратка» и «Ely.by»?</summary><p>«Пиратка» запускает игру под введённым ником, на сервере нужно зарегистрироваться и входить паролем. «Ely.by» — бесплатный аккаунт на сайте ely.by: ник закреплён за вами, а скин и плащ с сайта видны в игре. Пароль от Ely.by лаунчер отправляет только на ely.by и не сохраняет.</p></details>
+          <details class="glass-card faq-item"><summary>Чем отличаются типы входа?</summary><p>«Пиратка» запускает игру под введённым ником, на сервере нужно зарегистрироваться и входить паролем. «Ely.by» — бесплатный аккаунт на сайте ely.by: ник закреплён за вами, а скин и плащ с сайта видны в игре. Пароль от Ely.by лаунчер отправляет только на ely.by и не сохраняет. «Лицензия» — настоящий аккаунт Microsoft (Mojang): лаунчер показывает код, вы вводите его на странице Microsoft, и игра запускается под вашим лицензионным ником и скином.</p></details>
           <details class="glass-card faq-item"><summary>Как войти на сервер в режиме «Пиратка»?</summary><p>При первом входе введите в чате <code>/register пароль пароль</code>, затем при каждом входе — <code>/login пароль</code>. Не используйте пароль от других аккаунтов.</p></details>
           <details class="glass-card faq-item"><summary>Лаунчер пишет «Технические работы». Что делать?</summary><p>Сервер сборок сейчас недоступен, поэтому сборки с модами временно не запускаются. Ванильная версия при этом работает. Проверьте интернет и попробуйте позже.</p></details>
           <details class="glass-card faq-item"><summary>Можно ли играть без интернета?</summary><p>Да, в уже скачанную ванильную версию. Сборкам с модами нужен сервер сборок, а для подключения к серверам FenixCraft нужен интернет.</p></details>
