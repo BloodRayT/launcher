@@ -1734,6 +1734,11 @@ html[data-theme="neonset"] body {
   border-image: var(--theme-window) 34 32 34 34 / 28px / 0 stretch;
 }
 
+/* Лава: индустриальная рамка из пака (тёмная сталь, медь, без неона) — свои срезы по полосе тайла. */
+html[data-theme="lava"] body {
+  border-image: var(--theme-window) 45 44 44 45 / 28px / 0 stretch;
+}
+
 /* Живые обои приглушены, чтобы сцена темы на подложке была видна. */
 html:not([data-theme="emerald"]) #bg-wallpaper { opacity: 0.35; }
 
@@ -1954,4 +1959,311 @@ html[data-theme="lava"] #servers-heading,
 html[data-theme="lava"] #skin-heading {
   font-family: Georgia, 'Times New Roman', serif;
   letter-spacing: 0.01em;
+}
+
+/* ── Лава: индустриальная облицовка из пака (сайдбар-панель, рамки карточек, обводки кнопок/полей) ── */
+html[data-theme="lava"] #app-shell > aside:first-child {
+  background: url('../themes/lava/sidebarpanel.png') top center / 217px auto no-repeat, #140806;
+  box-shadow: inset 0 0 0 1px rgba(184, 123, 58, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+html[data-theme="lava"] #app-shell > aside:first-child nav { margin-top: 1.15rem; }
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn {
+  width: 70%; margin-inline: auto; padding: 0.55rem 0.6rem; gap: 0.5rem; font-size: 0.8rem;
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn:hover { background: rgba(255, 122, 24, 0.10); }
+html[data-theme="lava"] #app-shell > aside:first-child .active-nav {
+  background: rgba(255, 90, 31, 0.16);
+  box-shadow: inset 0 0 0 2px rgba(255, 140, 60, 0.55), 0 0 14px rgba(255, 90, 31, 0.35);
+}
+html[data-theme="lava"] .hero {
+  border: 16px solid transparent;
+  border-image: var(--theme-window) 45 44 44 45 / 16px / 0 stretch;
+  background: linear-gradient(#050b09, #050b09) padding-box;
+}
+html[data-theme="lava"] .skin-stage {
+  border: 14px solid transparent;
+  border-image: url('../themes/lava/charframe.png') 23 35 24 35 / 14px / 0 stretch;
+  background:
+    radial-gradient(ellipse 60% 18% at 50% 90%, rgb(var(--accent-soft-rgb) / 0.45), transparent 70%) padding-box,
+    radial-gradient(circle at 50% 35%, rgb(var(--accent-rgb) / 0.16), transparent 60%) padding-box,
+    linear-gradient(rgba(3, 12, 9, 0.6), rgba(3, 12, 9, 0.6)) padding-box;
+}
+html[data-theme="lava"] .server-card {
+  border: 14px solid transparent;
+  border-image: url('../themes/lava/serverframe.png') 22 / 14px / 0 stretch;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--theme-metal) repeat padding-box;
+}
+html[data-theme="lava"] .server-card.is-selected { box-shadow: 0 0 18px rgb(var(--accent-rgb) / 0.45), inset 0 0 0 1px rgb(var(--accent-soft-rgb) / 0.35); }
+html[data-theme="lava"] .news-card {
+  border: 12px solid transparent;
+  border-image: url('../themes/lava/newsframe.png') 13 14 13 13 / 12px / 0 stretch;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--theme-metal) repeat padding-box;
+}
+html[data-theme="lava"] .play-button,
+html[data-theme="lava"] .hero-icon-btn,
+html[data-theme="lava"] .version-picker-button,
+html[data-theme="lava"] .autojoin,
+html[data-theme="lava"] .btn-skin,
+html[data-theme="lava"] .skin-poses button,
+html[data-theme="lava"] .field,
+html[data-theme="lava"] .btn-primary,
+html[data-theme="lava"] .btn-ghost,
+html[data-theme="lava"] .header-icon {
+  border: 2px solid #9a6a35;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 1px #14100b;
+}
+html[data-theme="lava"] .field:focus { border-color: var(--accent); }
+html[data-theme="lava"] .build-card { border: 2px solid #9a6a35; }
+html[data-theme="lava"] .build-card[aria-checked='true'] { box-shadow: 0 0 18px var(--build-checked-glow), inset 0 0 0 1px #14100b; }
+
+/* ── Лава: выбранный сервер подсвечивается по внутреннему контуру рамки, как активный пункт меню ── */
+html[data-theme="lava"] .server-card.is-selected {
+  border: 14px solid transparent;
+  border-image: url('../themes/lava/serverframe.png') 22 / 14px / 0 stretch;
+  background:
+    linear-gradient(rgba(255, 90, 31, 0.16), rgba(255, 90, 31, 0.16)) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--theme-metal) repeat padding-box;
+  box-shadow: inset 0 0 0 2px rgba(255, 140, 60, 0.55), 0 0 14px rgba(255, 90, 31, 0.35);
+}
+
+/* ── Лава: карточка профиля — трубная рамка, внутри тёмный клёпаный металл ── */
+html[data-theme="lava"] #app-shell > aside:first-child .glass-card {
+  border: 14px solid transparent;
+  border-image: url('../themes/lava/profileframe.png') 16 / 14px / 0 stretch;
+  background:
+    linear-gradient(rgba(12, 7, 4, 0.55), rgba(12, 7, 4, 0.55)) padding-box,
+    url('../themes/lava/profilemetal.jpg') repeat padding-box;
+  box-shadow: none;
+}
+
+/* ── Лава: панель персонажа — трубные пилюли, выровненные шрифты/поля ── */
+html[data-theme="lava"] .skin-poses {
+  padding: 0.35rem; gap: 0.35rem; border-radius: 14px;
+  background: rgba(12, 7, 4, 0.85); border: 1px solid rgba(184, 123, 58, 0.35);
+}
+html[data-theme="lava"] .skin-poses button {
+  border: 9px solid transparent;
+  box-shadow: none;
+  border-image: url('../themes/lava/pillsteel.png') 19 / 9px / 0 stretch;
+  background: linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+  border-radius: 10px; padding: 0.45rem 0.1rem;
+  font-size: 0.8rem; font-weight: 600; color: #d8c9b8;
+}
+html[data-theme="lava"] .skin-poses button:hover { color: #fff3e2; }
+html[data-theme="lava"] .skin-poses button[aria-pressed='true'] {
+  border-image: url('../themes/lava/pillcopper.png') 19 20 19 19 / 9px / 0 stretch;
+  background:
+    linear-gradient(rgba(255, 90, 31, 0.18), rgba(255, 90, 31, 0.18)) padding-box,
+    linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+  color: #ffb37a;
+}
+html[data-theme="lava"] .skin-actions .btn-skin {
+  border: 11px solid transparent;
+  box-shadow: none;
+  border-radius: 12px;
+  padding: 0.55rem 0.4rem;
+  font-size: 0.8rem; font-weight: 600; color: #d8c9b8;
+  background: linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+}
+html[data-theme="lava"] #btn-skin-change {
+  border: 11px solid transparent;
+  box-shadow: none;
+  border-image: url('../themes/lava/pillcopper.png') 19 20 19 19 / 11px / 0 stretch;
+  color: #ffb37a;
+  background:
+    linear-gradient(rgba(255, 122, 24, 0.14), rgba(255, 122, 24, 0.14)) padding-box,
+    linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+}
+html[data-theme="lava"] #btn-skin-pick {
+  border: 11px solid transparent;
+  box-shadow: none;
+  border-image: url('../themes/lava/pillsteel.png') 19 / 11px / 0 stretch;
+  color: #d8c9b8;
+  background: linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+}
+html[data-theme="lava"] #btn-skin-change:hover {
+  color: #fff3e2;
+  background:
+    linear-gradient(rgba(255, 122, 24, 0.22), rgba(255, 122, 24, 0.22)) padding-box,
+    linear-gradient(rgba(20, 16, 12, 0.88), rgba(20, 16, 12, 0.88)) padding-box;
+}
+html[data-theme="lava"] #btn-skin-pick:hover { color: #fff3e2; }
+
+/* ── Лава: центрирование левой колонки (панель/кнопки/профиль на одной оси), шрифты в полях, подсветка серверов ── */
+html[data-theme="lava"] #app-shell > aside:first-child {
+  background-position-x: calc(50% + 6px);
+}
+html[data-theme="lava"] #app-shell > aside:first-child nav {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  margin-top: 1.4rem;
+}
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn {
+  width: 68%; height: 38px; margin: 0; padding: 0 0.5rem;
+  justify-content: center; white-space: nowrap; font-size: 0.75rem;
+}
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn > * { flex: none; }
+html[data-theme="lava"] #app-shell > aside:first-child .glass-card {
+  width: 217px; margin-inline: auto; flex: none;
+}
+html[data-theme="lava"] #app-shell > aside:first-child .field { font-size: 0.8rem; }
+html[data-theme="lava"] .server-card { box-shadow: none; }
+html[data-theme="lava"] .server-card.is-selected {
+  background:
+    linear-gradient(rgba(255, 90, 31, 0.20), rgba(255, 90, 31, 0.20)) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--theme-metal) repeat padding-box;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 140, 60, 0.7),
+    inset 0 0 22px rgba(255, 90, 31, 0.28),
+    0 0 14px rgba(255, 90, 31, 0.35);
+}
+html[data-theme="lava"] .skin-poses button {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.75rem; text-align: center;
+}
+html[data-theme="lava"] .skin-actions .btn-skin {
+  font-size: 0.75rem; gap: 0.35rem; padding-inline: 0.2rem;
+}
+
+/* ── Лава: верх панели опущен от шапки, профиль по краям панели, подсветка активной кнопки как у сервера ── */
+html[data-theme="lava"] #app-shell > aside:first-child { padding-top: 18px; }
+html[data-theme="lava"] #app-shell > aside:first-child .glass-card { margin-inline-start: -3px; }
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn { box-shadow: none; }
+html[data-theme="lava"] #app-shell > aside:first-child .active-nav {
+  background: linear-gradient(rgba(255, 90, 31, 0.20), rgba(255, 90, 31, 0.20)) padding-box;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 140, 60, 0.7),
+    inset 0 0 22px rgba(255, 90, 31, 0.28),
+    0 0 14px rgba(255, 90, 31, 0.35);
+}
+
+/* ── Лава: шрифт кнопок навигации по левому краю (иконки в одну колонку), по вертикали — центр поля ── */
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn {
+  justify-content: flex-start;
+  padding-left: 1rem;
+  text-align: left;
+}
+
+/* ── Лава: выравнивание по трём дизайнерам (центр / лево / право) ── */
+/* Центр: цвета сборок поверх латунной обводки */
+html[data-theme="lava"] .build-card[data-build="26.2-iris-neoforge"] { border-color: rgba(34,197,94,.95); }
+html[data-theme="lava"] .build-card[data-build="latest-vanilla"] { border-color: rgba(34,211,238,.95); }
+html[data-theme="lava"] .build-card[data-build="1.21.1-iris-neoforge"] { border-color: rgba(139,92,246,.95); }
+html[data-theme="lava"] .build-card[data-build="1.21.11-forge"] { border-color: rgba(236,72,153,.95); }
+html[data-theme="lava"] .build-card[data-build="1.21.11-vanilla"] { border-color: rgba(168,85,247,.95); }
+html[data-theme="lava"] .build-card[aria-checked='true'][data-build="26.2-iris-neoforge"] { box-shadow: 0 0 18px rgba(34,197,94,.65), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .build-card[aria-checked='true'][data-build="latest-vanilla"] { box-shadow: 0 0 18px rgba(34,211,238,.65), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .build-card[aria-checked='true'][data-build="1.21.1-iris-neoforge"] { box-shadow: 0 0 18px rgba(139,92,246,.65), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .build-card[aria-checked='true'][data-build="1.21.11-forge"] { box-shadow: 0 0 18px rgba(236,72,153,.65), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .build-card[aria-checked='true'][data-build="1.21.11-vanilla"] { box-shadow: 0 0 18px rgba(168,85,247,.65), inset 0 0 0 1px #14100b; }
+
+/* Центр: ряд кнопок героя одной высоты, зазоры ровные */
+html[data-theme="lava"] .hero .play-button { height: 48px; padding-top: 0; padding-bottom: 0; }
+html[data-theme="lava"] .hero .version-picker { margin-left: 0; }
+
+/* Центр: квадратные углы — без тёмных клиньев от радиуса поверх border-image */
+html[data-theme="lava"] .hero { border-radius: 0; }
+html[data-theme="lava"] .news-card { border-radius: 0; }
+html[data-theme="lava"] .news-card:hover { filter: brightness(1.12); }
+
+/* Центр: верхние ступени выровнены (герой/заголовок серверов, отступы шапки) */
+html[data-theme="lava"] main { padding-top: 16px; }
+html[data-theme="lava"] .app-header { padding-left: 0.75rem; }
+
+/* Центр: симметричный срез рамки героя, низ с тем же отступом, что бока */
+html[data-theme="lava"] .hero { border-image: var(--theme-window) 45 45 45 45 / 16px / 0 stretch; }
+html[data-theme="lava"] .hero-builds { padding-bottom: 1.75rem; }
+
+/* Лево: панель опущена на 6px от шапки, кнопки подняты в слоты; профиль на оси панели */
+html[data-theme="lava"] #app-shell > aside:first-child { background-position-y: 6px; }
+html[data-theme="lava"] #app-shell > aside:first-child nav { margin-top: 1.25rem; }
+html[data-theme="lava"] #app-shell > aside:first-child .glass-card { margin-inline-start: -9px; }
+
+/* Лево: кнопка выбора аккаунта той же высоты, что поля профиля */
+html[data-theme="lava"] #app-shell > aside:first-child .account-picker-button { line-height: 1rem; padding-block: 0.375rem; }
+
+/* Лево: бейдж LIVE и стрелка Discord не двигают группу при появлении */
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn { position: relative; }
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn > svg.icon-xs,
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn > .twitch-live-badge { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); }
+
+/* Лево: радиус кнопки под углы слота */
+html[data-theme="lava"] #app-shell > aside:first-child .nav-btn { border-radius: 6px; }
+
+/* Право: hover «Выбрать скин» без заливки цианом */
+html[data-theme="lava"] #btn-skin-pick:hover {
+  background: linear-gradient(rgba(20,16,12,0.88), rgba(20,16,12,0.88)) padding-box;
+  color: #fff3e2;
+}
+
+/* Право: пропорции клапана сцены персонажа без сплющивания */
+html[data-theme="lava"] .skin-stage {
+  border-width: 14px 21px 14px 21px;
+  border-image: url('../themes/lava/charframe.png') 23 35 24 35 / 14px 21px 14px 21px / 0 stretch;
+}
+
+/* Право: hover невыбранного сервера виден */
+html[data-theme="lava"] .server-card:not(.is-selected):hover {
+  background:
+    linear-gradient(rgba(255,255,255,0.06), rgba(255,255,255,0.06)) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--theme-metal) repeat padding-box;
+}
+
+/* Право: поля ника и поиска версии той же высоты и шрифта, что кнопки профиля */
+html[data-theme="lava"] #sidebar-nick-input,
+html[data-theme="lava"] #version-search { padding-block: 0.375rem; font-size: 0.8rem; }
+
+/* Право: кнопки поз и действий одной высоты */
+html[data-theme="lava"] .skin-actions .btn-skin { padding-block: 0.45rem; }
+html[data-theme="lava"] #btn-skin-change {
+  border: 9px solid transparent;
+  border-image: url('../themes/lava/pillcopper.png') 19 20 19 19 / 9px / 0 stretch;
+}
+html[data-theme="lava"] #btn-skin-pick {
+  border: 9px solid transparent;
+  border-image: url('../themes/lava/pillsteel.png') 19 / 9px / 0 stretch;
+}
+
+/* Право: контурная кнопка и крестик окна — в латунной обводке */
+html[data-theme="lava"] .btn-outline,
+html[data-theme="lava"] .glass-close {
+  border: 2px solid #9a6a35;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 1px #14100b;
+}
+
+/* Право: свечение «Играть» и hover-состояния поверх латуни */
+html[data-theme="lava"] .play-button { box-shadow: 0 10px 28px rgb(var(--accent-rgb) / 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .play-button:hover { box-shadow: 0 14px 34px rgb(var(--accent-rgb) / 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 0 0 1px #14100b; }
+html[data-theme="lava"] .version-picker-button:hover { border-color: rgb(var(--accent-soft-rgb) / 0.55); }
+html[data-theme="lava"] .autojoin:hover { border-color: rgb(var(--accent-soft-rgb) / 0.45); }
+
+/* ── Лава: секции настроек — стальная рамка из пака вместо радужного неона ── */
+html[data-theme="lava"] .settings-card {
+  border: 14px solid transparent;
+  border-image: url('../themes/lava/settingsframe.png') 40 36 38 34 / 14px / 0 stretch;
+  border-radius: 0;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--theme-metal) repeat padding-box;
+  box-shadow: none;
+}
+
+/* ── Лава: профиль без backdrop-filter — меню аккаунта (z60) не заперто в стек-контексте карточки и не режется рамкой в WebView2; блюр не виден под непрозрачной металл-текстурой ── */
+html[data-theme="lava"] #app-shell > aside:first-child .glass-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
+}
+
+/* ── Лава: hero без обрезки — меню версий открывается вверх от кнопки и не должно резаться верхним краем hero (арт вписан в padding-box и не вылезет) ── */
+html[data-theme="lava"] section.hero {
+  overflow: visible;
+}
+
+/* ── Лава: меню версий не выше окна — список релизов короче, остальное скроллится внутри ── */
+html[data-theme="lava"] #version-list {
+  max-height: 12.5rem;
 }
