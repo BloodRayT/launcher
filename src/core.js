@@ -27,7 +27,7 @@ const previewResponses = {
     javaPath: '', jvmArgs: DEFAULT_JVM_ARGS, showConsole: false, debugMode: false,
     selectedVersion: '26.2-iris-neoforge', selectedServer: 'play.fenixcraft.ru',
     customServers: [], avatarData: '', msUsername: '', msUuid: '', gameDirPath: '', skinData: '', autoJoin: true,
-    customArgsEnabled: true, gameArgs: '', buildsHidden: true,
+    customArgsEnabled: true, gameArgs: '', buildsHidden: true, theme: 'emerald',
   }),
   get_launcher_version: () => 'dev',
   get_game_dir: () => 'C:\\Users\\Player\\AppData\\Roaming\\.fenixcraft',

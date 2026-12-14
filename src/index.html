@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="emerald">
 <head>
   <meta charset="UTF-8" />
   <title>FenixCraft Launcher</title>
@@ -357,6 +357,18 @@
             <button id="btn-open-game-dir" class="btn-outline text-xs px-4">Открыть</button>
           </div>
           <button id="btn-reset-game-dir" class="hidden text-link text-xs">Вернуть папку по умолчанию</button>
+        </section>
+
+        <section class="glass-card settings-card" aria-labelledby="set-theme">
+          <h3 id="set-theme" class="settings-title">Темы оформления</h3>
+          <p class="text-xs text-slate-400">Внешний вид всего лаунчера. Тема применяется сразу после клика.</p>
+          <div class="theme-grid" role="radiogroup" aria-label="Тема оформления">
+            <button type="button" class="theme-card" data-theme-choice="emerald" aria-pressed="true"><img src="themes/emerald.jpg" alt="" /><span>Изумрудная</span></button>
+            <button type="button" class="theme-card" data-theme-choice="neonset" aria-pressed="false"><img src="themes/neonset.jpg" alt="" /><span>Неонзакат</span></button>
+            <button type="button" class="theme-card" data-theme-choice="copper" aria-pressed="false"><img src="themes/copper.jpg" alt="" /><span>Медный цех</span></button>
+            <button type="button" class="theme-card" data-theme-choice="lava" aria-pressed="false"><img src="themes/lava.jpg" alt="" /><span>Лава</span></button>
+            <button type="button" class="theme-card" data-theme-choice="amber" aria-pressed="false"><img src="themes/amber.jpg" alt="" /><span>Янтарь</span></button>
+          </div>
         </section>
       </div>
 

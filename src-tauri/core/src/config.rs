@@ -183,6 +183,9 @@ pub struct LauncherConfig {
     /// Скрыта ли панель сборок на главном экране. По умолчанию скрыта: тогда всегда запускается Fenix 1.21.1.
     #[serde(default = "default_builds_hidden")]
     pub builds_hidden: bool,
+    /// Тема оформления интерфейса: "emerald" — текущая изумрудная.
+    #[serde(default = "default_theme")]
+    pub theme: String,
     /// Дополнительные аргументы Minecraft, например `--fullscreen`.
     #[serde(default)]
     pub game_args: String,
@@ -207,6 +210,10 @@ fn default_custom_args_enabled() -> bool {
 
 fn default_builds_hidden() -> bool {
     true
+}
+
+fn default_theme() -> String {
+    "emerald".to_string()
 }
 
 /// Версия из списка «Любая версия»: номер релиза и известное окончание загрузчика.
@@ -254,6 +261,7 @@ impl Default for LauncherConfig {
             auto_join: default_auto_join(),
             custom_args_enabled: default_custom_args_enabled(),
             builds_hidden: default_builds_hidden(),
+            theme: default_theme(),
             game_args: String::new(),
             ely_username: String::new(),
             ely_uuid: String::new(),

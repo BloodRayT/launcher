@@ -164,6 +164,26 @@ function bindBuildsChip() {
   });
 }
 
+const THEMES = ['emerald', 'neonset', 'copper', 'lava', 'amber'];
+
+function applyTheme(theme) {
+  const known = THEMES.includes(theme) ? theme : 'emerald';
+  document.documentElement.dataset.theme = known;
+  document.querySelectorAll('[data-theme-choice]').forEach((el) => {
+    el.setAttribute('aria-pressed', String(el.dataset.themeChoice === known));
+  });
+}
+
+function bindTheme() {
+  document.querySelectorAll('[data-theme-choice]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      applyTheme(el.dataset.themeChoice);
+      await persistConfig({ theme: el.dataset.themeChoice });
+      applyTheme(currentConfig.theme);
+    });
+  });
+}
+
 // --- Новости ---
 
 let newsPosts = [];
@@ -959,8 +979,10 @@ async function start() {
   bindGameEvents();
   bindBuildKeys();
   bindBuildsChip();
+  bindTheme();
 
   currentConfig = await invoke('get_config');
+  applyTheme(currentConfig.theme);
   if (buildsPanelHidden() && currentConfig.selectedVersion !== '1.21.1-iris-neoforge') { currentConfig = { ...currentConfig, selectedVersion: '1.21.1-iris-neoforge' }; persistConfig({ selectedVersion: '1.21.1-iris-neoforge' }); }
   accountTab = isMs() ? 'microsoft' : isEly() ? 'ely' : 'offline';
   renderBuilds();
