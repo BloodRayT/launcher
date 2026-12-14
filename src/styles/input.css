@@ -71,6 +71,7 @@
   --accent-gradient: linear-gradient(180deg, #fbbf24, #f97316);
   /* Радужная (латунь+бирюза) обводка карточек как в концепте «Медный цех». */
   --card-gradient: linear-gradient(135deg, #22d3ee, #38bdf8 25%, #fbbf24 60%, #f97316 85%);
+  --plate-img: url('../themes/copper/navplate.png');
   --plate-border: rgba(200, 160, 110, 0.32);
   --plate-text: #d9c6ae;
   --bolt: rgba(235, 195, 150, 0.7);
@@ -105,6 +106,7 @@
   --accent-gradient: linear-gradient(180deg, #ff7a18, #ff5a1f);
   /* Радужная (оранж→розовый→фиолетовый→синий) обводка как в концепте «Лава». */
   --card-gradient: linear-gradient(120deg, #ff6a1f, #ff4d2e 25%, #e0409b 50%, #8b5cf6 75%, #3b82f6);
+  --plate-img: url('../themes/lava/navplate.png');
   --plate-border: rgba(255, 120, 40, 0.35);
   --plate-text: #f2c9b4;
   --bolt: rgba(255, 170, 90, 0.7);
@@ -1716,6 +1718,11 @@ html:not([data-theme="emerald"]) body {
   border-radius: 0;
 }
 
+/* Медный цех: рамка из ассетов — свои срезы (тонкая верхняя/правая стороны). */
+html[data-theme="copper"] body {
+  border-image: var(--theme-window) 71 25 33 56 / 28px / 0 stretch;
+}
+
 /* Живые обои приглушены, чтобы сцена темы на подложке была видна. */
 html:not([data-theme="emerald"]) #bg-wallpaper { opacity: 0.35; }
 
@@ -1856,6 +1863,24 @@ html[data-theme="amber"] .build-card[aria-checked='true'],
 html[data-theme="copper"] .build-card[aria-checked='true'],
 html[data-theme="lava"] .build-card[aria-checked='true'] {
   box-shadow: 0 0 18px var(--build-checked-glow);
+}
+
+/* Медный цех / Лава: таблички навигации — картинки из ассетов (неоновая плашка с уголками). */
+html[data-theme="copper"] .nav-btn,
+html[data-theme="lava"] .nav-btn {
+  background: var(--plate-img) center / 100% 100% no-repeat;
+  border-color: transparent;
+  box-shadow: none;
+}
+html[data-theme="copper"] .nav-btn { filter: brightness(0.8); }
+html[data-theme="copper"] .nav-btn:hover { filter: brightness(1.0); }
+html[data-theme="lava"] .nav-btn:hover { filter: brightness(1.15); }
+html[data-theme="copper"] .active-nav,
+html[data-theme="lava"] .active-nav {
+  background: var(--plate-img) center / 100% 100% no-repeat;
+  border-color: transparent;
+  filter: brightness(1.12) saturate(1.2);
+  box-shadow: inset 0 0 0 2px var(--active-border), 0 0 16px var(--active-glow);
 }
 
 /* Карточки сборок — каждый цвет свой, как на концепте: FenixCraft зелёный, Vanilla циан, 1.21.1 сине-фиолет, клиенты розовый/фиолет. */
