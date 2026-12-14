@@ -1714,13 +1714,18 @@ html:not([data-theme="emerald"]) .app-backdrop {
    внутрь, поэтому интерфейс ничем не перекрывается. */
 html:not([data-theme="emerald"]) body {
   border: 28px solid transparent;
-  border-image: var(--theme-window) 128 / 28px / 0 stretch;
+  border-image: var(--theme-window) 100 / 28px / 0 stretch;
   border-radius: 0;
 }
 
 /* Медный цех: рамка из ассетов — свои срезы (тонкая верхняя/правая стороны). */
 html[data-theme="copper"] body {
-  border-image: var(--theme-window) 71 25 33 56 / 28px / 0 stretch;
+  border-image: var(--theme-window) 68 24 32 53 / 28px / 0 stretch;
+}
+
+/* Тёмный фон под рамкой: прозрачные пиксели тайла не показывают белое окно. */
+html:not([data-theme="emerald"]) {
+  background: #050607;
 }
 
 /* Живые обои приглушены, чтобы сцена темы на подложке была видна. */
