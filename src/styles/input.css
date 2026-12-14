@@ -141,6 +141,7 @@
   --accent-gradient: linear-gradient(180deg, #7ff0c0, #27d086);
   /* Радужная обводка карточек/панелей/героя как в концепте (кнопка — зелёная). */
   --card-gradient: linear-gradient(135deg, #3b82f6, #22d3ee 20%, #34d399 40%, #fbbf24 60%, #f97316 78%, #c084fc);
+  --plate-img: url('../themes/amber/navplate.png');
   --plate-border: rgba(150, 168, 180, 0.28);
   --plate-text: #c3ccd4;
   --bolt: rgba(200, 215, 225, 0.6);
@@ -1723,6 +1724,16 @@ html[data-theme="copper"] body {
   border-image: var(--theme-window) 71 25 33 56 / 28px / 0 stretch;
 }
 
+/* Янтарь: рамка из ассетов (лист arar, бронзовая перекраска) — те же срезы, что у медного цеха. */
+html[data-theme="amber"] body {
+  border-image: var(--theme-window) 71 25 33 56 / 28px / 0 stretch;
+}
+
+/* Неонзакат: рамка из ассетного листа (тёмный металл, циан + маджента), срезы по полосе тайла. */
+html[data-theme="neonset"] body {
+  border-image: var(--theme-window) 34 32 34 34 / 28px / 0 stretch;
+}
+
 /* Живые обои приглушены, чтобы сцена темы на подложке была видна. */
 html:not([data-theme="emerald"]) #bg-wallpaper { opacity: 0.35; }
 
@@ -1865,18 +1876,22 @@ html[data-theme="lava"] .build-card[aria-checked='true'] {
   box-shadow: 0 0 18px var(--build-checked-glow);
 }
 
-/* Медный цех / Лава: таблички навигации — картинки из ассетов (неоновая плашка с уголками). */
+/* Медный цех / Лава / Янтарь: таблички навигации — картинки из ассетов (неоновая плашка с уголками). */
 html[data-theme="copper"] .nav-btn,
-html[data-theme="lava"] .nav-btn {
+html[data-theme="lava"] .nav-btn,
+html[data-theme="amber"] .nav-btn {
   background: var(--plate-img) center / 100% 100% no-repeat;
   border-color: transparent;
   box-shadow: none;
 }
 html[data-theme="copper"] .nav-btn { filter: brightness(0.8); }
 html[data-theme="copper"] .nav-btn:hover { filter: brightness(1.0); }
+html[data-theme="amber"] .nav-btn { filter: brightness(0.8); }
+html[data-theme="amber"] .nav-btn:hover { filter: brightness(1.0); }
 html[data-theme="lava"] .nav-btn:hover { filter: brightness(1.15); }
 html[data-theme="copper"] .active-nav,
-html[data-theme="lava"] .active-nav {
+html[data-theme="lava"] .active-nav,
+html[data-theme="amber"] .active-nav {
   background: var(--plate-img) center / 100% 100% no-repeat;
   border-color: transparent;
   filter: brightness(1.12) saturate(1.2);
