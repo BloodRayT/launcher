@@ -80,6 +80,17 @@ const previewResponses = {
     if (password !== 'preview') throw new Error('Неверный пароль (в предпросмотре: preview).');
     return { token: 'preview', expiresAt: Date.now() + 3600 * 1000 };
   },
+  theme_admin_save_themes: ({ token, themes }) => {
+    if (token !== 'preview') throw new Error('Сессия истекла — введите пароль заново.');
+    for (const theme of themes || []) previewThemes.set(theme.id, theme);
+    return { success: true, saved: (themes || []).map((theme) => theme.id) };
+  },
+  sync_custom_themes: () => [...previewThemes.values()],
+  theme_admin_delete_theme: ({ token, id }) => {
+    if (token !== 'preview') throw new Error('Сессия истекла — введите пароль заново.');
+    previewThemes.delete(id);
+    return { success: true, deleted: id };
+  },
   theme_admin_publish_themes: ({ token, themes }) => {
     if (token !== 'preview') throw new Error('Сессия истекла — введите пароль заново.');
     return { success: true, published: (themes || []).map((theme) => theme.id) };

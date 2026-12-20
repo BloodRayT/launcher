@@ -1,13 +1,18 @@
 //! Пользовательские темы лаунчера: JSON-файлы в `<game_dir>/themes/<id>.json`.
 use fenix_core::config::{config_path, game_dir, load_config};
 use fenix_core::download::{read_limited, write_atomic};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const MAX_THEME_BYTES: usize = 9 * 1024 * 1024;
 const MAX_ADMIN_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_THEMES_INDEX_BYTES: usize = 2 * 1024 * 1024;
+// Список тем, скачанных с сервера: по нему же убираются темы, удалённые на сервере.
+const REMOTE_MANIFEST: &str = ".remote.json";
 
 fn valid_theme_id(id: &str) -> bool {
     (2..=48).contains(&id.len())
@@ -107,6 +112,155 @@ pub fn delete_custom_theme(id: String) -> Result<(), String> {
     delete_theme_in(&themes_dir(), &id)
 }
 
+fn backend_base() -> String {
+    load_config(&config_path(&game_dir())).backend_url
+}
+
+async fn get_backend(endpoint: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|err| format!("Не удалось создать HTTP-клиент: {err}"))?;
+    let url = format!("{}/{}", backend_base().trim_end_matches('/'), endpoint);
+    let response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|err| format!("Не удалось связаться с сервером: {err}"))?;
+    let status = response.status();
+    let body = read_limited(response, max_bytes)
+        .await
+        .map_err(|err| format!("Сервер вернул слишком большой ответ: {err}"))?;
+    if !status.is_success() {
+        let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let detail = value
+            .get("detail")
+            .and_then(Value::as_str)
+            .unwrap_or("Сервер отклонил запрос.");
+        return Err(detail.to_string());
+    }
+    Ok(body)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Запись из списка сервера: что скачивать и по какому хэшу проверять.
+#[derive(Debug, PartialEq)]
+struct RemoteTheme {
+    id: String,
+    sha256: String,
+    size: usize,
+}
+
+/// Разбирает список тем сервера, молча пропуская записи с неверными полями.
+fn parse_index(bytes: &[u8]) -> Result<Vec<RemoteTheme>, String> {
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|err| format!("Сервер вернул некорректный список тем: {err}"))?;
+    let empty = Vec::new();
+    let items = match &value {
+        Value::Array(items) => items,
+        _ => value
+            .get("themes")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty),
+    };
+    let mut themes: Vec<RemoteTheme> = Vec::new();
+    for item in items {
+        let Some(object) = item.as_object() else {
+            continue;
+        };
+        let id = object.get("id").and_then(Value::as_str).unwrap_or("");
+        let sha256 = object.get("sha256").and_then(Value::as_str).unwrap_or("");
+        let size = object.get("size").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if !valid_theme_id(id) || !is_sha256(sha256) || size == 0 || size > MAX_THEME_BYTES {
+            continue;
+        }
+        // Повтор той же темы заменяет предыдущую запись.
+        themes.retain(|theme| theme.id != id);
+        themes.push(RemoteTheme {
+            id: id.to_string(),
+            sha256: sha256.to_ascii_lowercase(),
+            size,
+        });
+    }
+    Ok(themes)
+}
+
+fn read_manifest(dir: &Path) -> Map<String, Value> {
+    fs::read(dir.join(REMOTE_MANIFEST))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_manifest(dir: &Path, manifest: &Map<String, Value>) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(&Value::Object(manifest.clone()))
+        .map_err(|err| format!("Не удалось подготовить список скачанных тем: {err}"))?;
+    write_atomic(&dir.join(REMOTE_MANIFEST), &bytes)
+        .map_err(|err| format!("Не удалось сохранить список скачанных тем: {err}"))
+}
+
+/// Темы, которые были скачаны раньше, но исчезли с сервера. Свои темы игрока в манифесте не лежат.
+fn stale_theme_ids(manifest: &Map<String, Value>, remote: &[RemoteTheme]) -> Vec<String> {
+    let ids: BTreeSet<&str> = remote.iter().map(|theme| theme.id.as_str()).collect();
+    manifest
+        .keys()
+        .filter(|id| !ids.contains(id.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Скачивает темы с сервера в папку тем и убирает удалённые. Без сервера остаются уже скачанные.
+#[tauri::command]
+pub async fn sync_custom_themes() -> Result<Vec<Value>, String> {
+    let index = get_backend("themes", MAX_THEMES_INDEX_BYTES).await?;
+    let remote = parse_index(&index)?;
+    let dir = themes_dir();
+    let mut manifest = read_manifest(&dir);
+    let mut changed = false;
+    for theme in &remote {
+        let path = dir.join(format!("{}.json", theme.id));
+        // Уже скачанное и не изменённое на сервере не трогаем: не тратим трафик.
+        let fresh = manifest.get(&theme.id).and_then(Value::as_str) == Some(theme.sha256.as_str())
+            && fs::metadata(&path)
+                .map(|meta| meta.len() as usize == theme.size)
+                .unwrap_or(false);
+        if fresh {
+            continue;
+        }
+        let bytes = get_backend(&format!("themes/{}", theme.id), MAX_THEME_BYTES).await?;
+        if bytes.len() != theme.size || sha256_hex(&bytes) != theme.sha256 {
+            return Err(format!(
+                "Тема {} скачалась с ошибкой: не совпал размер или контрольная сумма.",
+                theme.id
+            ));
+        }
+        fs::create_dir_all(&dir).map_err(|err| format!("Не удалось создать папку тем: {err}"))?;
+        write_atomic(&path, &bytes).map_err(|err| format!("Не удалось сохранить тему: {err}"))?;
+        manifest.insert(theme.id.clone(), Value::String(theme.sha256.clone()));
+        changed = true;
+    }
+    for id in stale_theme_ids(&manifest, &remote) {
+        let _ = fs::remove_file(dir.join(format!("{id}.json")));
+        manifest.remove(&id);
+        changed = true;
+    }
+    if changed {
+        write_manifest(&dir, &manifest)?;
+    }
+    list_themes_in(&dir)
+}
+
 async fn post_backend(endpoint: &str, payload: &Value) -> Result<Value, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(45))
@@ -139,6 +293,18 @@ async fn post_backend(endpoint: &str, payload: &Value) -> Result<Value, String> 
 #[tauri::command]
 pub async fn theme_admin_login(password: String) -> Result<Value, String> {
     post_backend("admin/login", &json!({ "password": password })).await
+}
+
+/// Сохраняет темы на сервере: оттуда их скачивают лаунчеры игроков.
+#[tauri::command]
+pub async fn theme_admin_save_themes(token: String, themes: Vec<Value>) -> Result<Value, String> {
+    post_backend("admin/themes", &json!({ "token": token, "themes": themes })).await
+}
+
+/// Убирает тему с сервера, чтобы она не вернулась при следующей синхронизации.
+#[tauri::command]
+pub async fn theme_admin_delete_theme(token: String, id: String) -> Result<Value, String> {
+    post_backend("admin/themes/delete", &json!({ "token": token, "id": id })).await
 }
 
 /// Отправляет темы на бэкенд: он коммитит их в GitHub для следующей сборки лаунчера.
@@ -253,5 +419,60 @@ mod tests {
         assert!(list_themes_in(&dir.path().join("missing"))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn index_keeps_only_valid_theme_entries() {
+        let good_sha = "a".repeat(64);
+        let index = json!({
+            "themes": [
+                { "id": "theme-ok", "sha256": good_sha, "size": 10 },
+                { "id": "Bad", "sha256": "b".repeat(64), "size": 10 },
+                { "id": "theme-short-hash", "sha256": "abc", "size": 10 },
+                { "id": "theme-zero", "sha256": "c".repeat(64), "size": 0 },
+                { "id": "theme-huge", "sha256": "d".repeat(64), "size": MAX_THEME_BYTES + 1 },
+                "not-an-object",
+            ]
+        });
+        let parsed = parse_index(serde_json::to_vec(&index).unwrap().as_slice()).unwrap();
+        assert_eq!(
+            parsed,
+            vec![RemoteTheme {
+                id: "theme-ok".to_string(),
+                sha256: "a".repeat(64),
+                size: 10,
+            }]
+        );
+        assert!(parse_index(b"{not json").is_err());
+    }
+
+    #[test]
+    fn index_accepts_a_bare_array_and_a_repeated_id_replaces_the_older_one() {
+        let index = json!([
+            { "id": "theme-ok", "sha256": "a".repeat(64), "size": 10 },
+            { "id": "theme-ok", "sha256": "b".repeat(64), "size": 20 },
+        ]);
+        let parsed = parse_index(serde_json::to_vec(&index).unwrap().as_slice()).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].sha256, "b".repeat(64));
+        assert_eq!(parsed[0].size, 20);
+        assert!(parse_index(br#"{"themes":[]}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stale_ids_are_only_previously_downloaded_themes() {
+        let mut manifest = Map::new();
+        manifest.insert("theme-one".to_string(), json!("a"));
+        manifest.insert("theme-two".to_string(), json!("b"));
+        let remote = vec![RemoteTheme {
+            id: "theme-two".to_string(),
+            sha256: "c".to_string(),
+            size: 1,
+        }];
+        assert_eq!(
+            stale_theme_ids(&manifest, &remote),
+            vec!["theme-one".to_string()]
+        );
+        assert!(stale_theme_ids(&manifest, &[]).len() == 2);
     }
 }

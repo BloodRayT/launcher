@@ -266,6 +266,23 @@ async function loadCustomThemes() {
   rebuildThemes();
 }
 
+/** Догружает темы с сервера в фоне: без сети остаются уже скачанные. */
+async function syncCustomThemes() {
+  try {
+    await invoke('sync_custom_themes');
+  } catch {
+    return;
+  }
+  await loadCustomThemes();
+  if (typeof currentConfig?.theme === 'string' && currentConfig.theme.startsWith('custom:')) {
+    const themeId = currentConfig.theme.slice('custom:'.length);
+    if (!customThemes.some((theme) => theme.id === themeId)) {
+      currentConfig = await persistConfig({ theme: 'emerald' });
+    }
+  }
+  applyTheme(currentConfig?.theme || 'emerald');
+}
+
 function openThemeAdminGate() {
   openGlassModal({
     title: 'Редактор тем — вход администратора',
@@ -325,6 +342,12 @@ function openThemeEditorModal() {
     },
     async onDelete(id) {
       await invoke('delete_custom_theme', { id });
+      // Серверная копия тоже удаляется, иначе синхронизация вернула бы тему обратно.
+      try {
+        await invoke('theme_admin_delete_theme', { token: themeAdminToken, id });
+      } catch {
+        // Без сервера тема удалена только локально.
+      }
       localThemes = localThemes.filter((item) => item.id !== id);
       rebuildThemes();
       if (currentConfig.theme === customThemeChoice(id) && !customThemes.some((item) => item.id === id)) {
@@ -338,6 +361,10 @@ function openThemeEditorModal() {
       await persistConfig({ theme: value });
       applyTheme(currentConfig.theme);
       return currentConfig.theme === value;
+    },
+    async onUpload(theme) {
+      // Кнопка GitHub остаётся резервом, а обычное сохранение сразу уходит на сервер.
+      await invoke('theme_admin_save_themes', { token: themeAdminToken, themes: [theme] });
     },
     async onPublish(themes) {
       return invoke('theme_admin_publish_themes', { token: themeAdminToken, themes });
@@ -1190,6 +1217,7 @@ async function start() {
     }
   }
   applyTheme(currentConfig.theme);
+  syncCustomThemes();
   if (buildsPanelHidden() && currentConfig.selectedVersion !== '1.21.1-iris-neoforge') { currentConfig = { ...currentConfig, selectedVersion: '1.21.1-iris-neoforge' }; persistConfig({ selectedVersion: '1.21.1-iris-neoforge' }); }
   accountTab = isMs() ? 'microsoft' : isEly() ? 'ely' : 'offline';
   renderBuilds();

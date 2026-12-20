@@ -1,4 +1,7 @@
 import contextlib
+import hashlib
+import json
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,3 +142,87 @@ def test_publish_reports_missing_github_token(client: TestClient, password_file:
     response = client.post("/api/launcher/admin/publish", json={"token": token, "themes": [theme]})
 
     assert response.status_code == 503
+
+
+@pytest.fixture
+def themes_dir(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
+    path = tmp_path / "themes"
+    monkeypatch.setattr(theme_editor, "THEMES_DIR", str(path))
+    return str(path)
+
+
+def _save(client: TestClient, token: str, themes: list):
+    return client.post("/api/launcher/admin/themes", json={"token": token, "themes": themes})
+
+
+def test_saved_themes_are_listed_and_downloaded(client: TestClient, password_file: str, themes_dir: str) -> None:
+    token = _login(client, "Secret-123").json()["token"]
+    theme = {"id": "theme-ok", "name": "Ок", "base": "lava", "elements": []}
+
+    response = _save(client, token, [theme])
+
+    assert response.status_code == 200
+    assert response.json()["saved"] == ["theme-ok"]
+    with open(f"{themes_dir}/theme-ok.json", "rb") as handle:
+        data = handle.read()
+    index = client.get("/api/launcher/themes").json()["themes"]
+    assert [item["id"] for item in index] == ["theme-ok"]
+    assert index[0]["sha256"] == hashlib.sha256(data).hexdigest()
+    assert index[0]["size"] == len(data)
+    download = client.get("/api/launcher/themes/theme-ok")
+    assert download.status_code == 200
+    assert download.content == data
+    assert download.headers["etag"] == index[0]["sha256"]
+
+
+def test_saving_themes_requires_a_valid_token(client: TestClient, password_file: str, themes_dir: str) -> None:
+    theme = {"id": "theme-ok", "name": "Ок", "base": "lava", "elements": []}
+
+    assert _save(client, "bad", [theme]).status_code == 401
+    token = _login(client, "Secret-123").json()["token"]
+    assert _save(client, token, [{**theme, "base": "emerald"}]).status_code == 400
+    assert not os.path.exists(f"{themes_dir}/theme-ok.json")
+
+
+def test_theme_download_rejects_unknown_and_forbidden_ids(client: TestClient, themes_dir: str) -> None:
+    for theme_id in ["emerald", "Bad", "a", "theme-missing"]:
+        assert client.get(f"/api/launcher/themes/{theme_id}").status_code == 404
+
+
+def test_theme_index_skips_broken_and_invalid_files(
+    client: TestClient, themes_dir: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    os.makedirs(themes_dir)
+    with open(f"{themes_dir}/theme-ok.json", "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"base": "amber", "name": "ok"}))
+    with open(f"{themes_dir}/theme-broken.json", "w", encoding="utf-8") as handle:
+        handle.write("{not json")
+    with open(f"{themes_dir}/theme-emerald.json", "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"base": "emerald"}))
+    with open(f"{themes_dir}/Bad Name.json", "w", encoding="utf-8") as handle:
+        handle.write("{}")
+    with open(f"{themes_dir}/notes.txt", "w", encoding="utf-8") as handle:
+        handle.write("hello")
+    with open(f"{themes_dir}/theme-big.json", "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"base": "lava", "name": "x" * 100}))
+    monkeypatch.setattr(theme_editor, "MAX_THEME_BYTES", 50)
+
+    index = client.get("/api/launcher/themes").json()["themes"]
+
+    assert [item["id"] for item in index] == ["theme-ok"]
+
+
+def test_deleted_themes_disappear_from_the_server(client: TestClient, password_file: str, themes_dir: str) -> None:
+    token = _login(client, "Secret-123").json()["token"]
+    theme = {"id": "theme-ok", "name": "Ок", "base": "lava", "elements": []}
+    assert _save(client, token, [theme]).status_code == 200
+
+    delete = client.post("/api/launcher/admin/themes/delete", json={"token": token, "id": "theme-ok"})
+
+    assert delete.status_code == 200
+    assert client.get("/api/launcher/themes").json()["themes"] == []
+    assert client.get("/api/launcher/themes/theme-ok").status_code == 404
+    # Повторное удаление не ошибка, а неверный токен и изумруд запрещены.
+    assert client.post("/api/launcher/admin/themes/delete", json={"token": token, "id": "theme-ok"}).status_code == 200
+    assert client.post("/api/launcher/admin/themes/delete", json={"token": "bad", "id": "theme-ok"}).status_code == 401
+    assert client.post("/api/launcher/admin/themes/delete", json={"token": token, "id": "emerald"}).status_code == 400

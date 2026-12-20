@@ -16,6 +16,7 @@ from collections import deque
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(__file__)
@@ -23,7 +24,11 @@ PASSWORD_FILE = os.getenv("THEME_EDITOR_PASSWORD_FILE", os.path.join(BASE_DIR, "
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "BloodRayT/launcher")
 GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
-THEMES_DIR = "published-themes"
+# Темы, выгруженные из редактора: лаунчер игрока скачивает их при запуске.
+# Каталог лежит на записываемом томе data, поэтому переживает пересборку контейнера.
+THEMES_DIR = os.path.join(BASE_DIR, "data", "themes")
+# Темы для вшивания в сборку через published-themes/ (резервная выгрузка на GitHub).
+GITHUB_THEMES_DIR = "published-themes"
 
 THEME_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
 # Оригинальная изумрудная тема никогда не переделывается и не переопределяется.
@@ -37,6 +42,8 @@ LOGIN_WINDOW_SECONDS = 300
 MAX_ADDRESS_LENGTH = 64
 
 router = APIRouter(prefix="/api/launcher/admin")
+# Публичная часть: список тем и скачивание файла. Ничего секретного здесь нет.
+public_router = APIRouter(prefix="/api/launcher")
 _attempts: dict = {}
 _attempts_lock = threading.Lock()
 
@@ -48,6 +55,16 @@ class LoginRequest(BaseModel):
 class PublishRequest(BaseModel):
     token: str = Field(max_length=512)
     themes: list[dict] = Field(default_factory=list, max_length=MAX_THEMES)
+
+
+class SaveThemesRequest(BaseModel):
+    token: str = Field(max_length=512)
+    themes: list[dict] = Field(default_factory=list, max_length=MAX_THEMES)
+
+
+class DeleteThemeRequest(BaseModel):
+    token: str = Field(max_length=512)
+    id: str = Field(max_length=48)
 
 
 def _client_address(request: Request) -> str:
@@ -101,6 +118,127 @@ def _token_valid(token: str, password: str) -> bool:
         return False
     expected = _sign(password, int(expires_raw))
     return hmac.compare_digest(expected, signature)
+
+
+def _theme_path(theme_id: str) -> str:
+    return os.path.join(THEMES_DIR, f"{theme_id}.json")
+
+
+def _read_theme(theme_id: str) -> bytes | None:
+    """Сырые байты файла темы: хэш в списке считается по ним же."""
+    path = _theme_path(theme_id)
+    try:
+        if os.path.getsize(path) > MAX_THEME_BYTES:
+            return None
+        with open(path, "rb") as handle:
+            return handle.read(MAX_THEME_BYTES + 1)
+    except OSError:
+        return None
+
+
+def _theme_summary(theme_id: str, data: bytes) -> dict | None:
+    if len(data) > MAX_THEME_BYTES:
+        return None
+    try:
+        theme = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(theme, dict) or theme.get("base") not in EDITABLE_BASES:
+        return None
+    name = theme.get("name")
+    try:
+        updated_at = int(os.path.getmtime(_theme_path(theme_id)) * 1000)
+    except OSError:
+        updated_at = 0
+    return {
+        "id": theme_id,
+        "name": (name if isinstance(name, str) else "").strip()[:48] or theme_id,
+        "base": theme["base"],
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "updatedAt": updated_at,
+    }
+
+
+def _theme_index() -> list:
+    try:
+        names = sorted(os.listdir(THEMES_DIR))
+    except OSError:
+        return []
+    index = []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        theme_id = name[:-5]
+        if not THEME_ID.fullmatch(theme_id) or theme_id == "emerald":
+            continue
+        data = _read_theme(theme_id)
+        if data is None:
+            continue
+        summary = _theme_summary(theme_id, data)
+        if summary:
+            index.append(summary)
+    return index
+
+
+def _write_theme(theme: dict) -> None:
+    os.makedirs(THEMES_DIR, exist_ok=True)
+    data = json.dumps(theme, ensure_ascii=False, indent=2).encode("utf-8")
+    path = _theme_path(theme["id"])
+    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(temporary, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+@public_router.get("/themes")
+def list_themes():
+    return {"themes": _theme_index()}
+
+
+@public_router.get("/themes/{theme_id}")
+def get_theme(theme_id: str):
+    if not THEME_ID.fullmatch(theme_id) or theme_id == "emerald":
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    data = _read_theme(theme_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Тема не найдена.")
+    return Response(
+        content=data,
+        media_type="application/json",
+        headers={"ETag": hashlib.sha256(data).hexdigest(), "Cache-Control": "no-cache"},
+    )
+
+
+@router.post("/themes")
+def save_themes(request: SaveThemesRequest):
+    password = _read_password()
+    if not password:
+        raise HTTPException(status_code=503, detail="Пароль редактора тем не задан на сервере.")
+    if not _token_valid(request.token, password):
+        raise HTTPException(status_code=401, detail="Сессия истекла — введите пароль заново.")
+    themes = _validate_themes(request.themes)
+    for theme in themes:
+        _write_theme(theme)
+    return {"success": True, "saved": [theme["id"] for theme in themes]}
+
+
+@router.post("/themes/delete")
+def delete_theme(request: DeleteThemeRequest):
+    password = _read_password()
+    if not password:
+        raise HTTPException(status_code=503, detail="Пароль редактора тем не задан на сервере.")
+    if not _token_valid(request.token, password):
+        raise HTTPException(status_code=401, detail="Сессия истекла — введите пароль заново.")
+    if not THEME_ID.fullmatch(request.id) or request.id == "emerald":
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор темы.")
+    try:
+        os.remove(_theme_path(request.id))
+    except FileNotFoundError:
+        pass
+    return {"success": True, "deleted": request.id}
 
 
 def _github_client(token: str) -> httpx.Client:
@@ -187,7 +325,7 @@ def publish(request: PublishRequest):
         with _github_client(GITHUB_TOKEN) as client:
             for theme in themes:
                 content = json.dumps(theme, ensure_ascii=False, indent=2).encode("utf-8")
-                path = f"{THEMES_DIR}/{theme['id']}.json"
+                path = f"{GITHUB_THEMES_DIR}/{theme['id']}.json"
                 message = f"Тема {theme.get('name') or theme['id']} из редактора тем"
                 _github_put_file(client, GITHUB_REPO, GITHUB_BRANCH, path, content, message)
                 published.append(theme["id"])

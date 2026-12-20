@@ -46,6 +46,7 @@ app.mount("/api/launcher/files", StaticFiles(directory=STORAGE_DIR), name="launc
 app.mount("/files", StaticFiles(directory=STORAGE_DIR), name="files")
 app.include_router(skins.router)
 app.include_router(theme_editor.router)
+app.include_router(theme_editor.public_router)
 app.include_router(updates.router)
 
 def sha256_of_file(filepath: str) -> str:

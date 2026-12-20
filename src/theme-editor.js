@@ -478,12 +478,21 @@ function createSession(options) {
     try {
       const savedTheme = options.onSave ? await options.onSave(cloneTheme(normalized)) : normalized;
       const result = normalizeTheme(savedTheme ?? normalized);
+      let uploadError = '';
+      if (options.onUpload) {
+        try {
+          await options.onUpload(cloneTheme(result));
+        } catch (err) {
+          uploadError = String(err);
+        }
+      }
       saved.set(result.id, cloneTheme(result));
       draft = cloneTheme(result);
       dirty = false;
       notice = null;
       busy = false;
       renderAll();
+      if (uploadError) setNotice(`Тема сохранена локально, но не на сервер: ${uploadError}`, 'error');
       return result;
     } catch (err) {
       busy = false;
