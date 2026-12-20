@@ -21,6 +21,7 @@ function previewCape(main, stripe) {
 }
 
 /** Вне приложения (проверка вёрстки в браузере) вызовы заменяются заглушками. */
+const previewThemes = new Map();
 const previewResponses = {
   get_config: () => ({
     username: 'Preview_Player', accountType: 'offline', ram: 6144, width: 1280, height: 720,
@@ -66,6 +67,23 @@ const previewResponses = {
   ms_login_cancel: () => ({}),
   ms_logout: () => previewResponses.get_config(),
   save_launcher_config: (args) => args.newConfig,
+  list_custom_themes: () => [...previewThemes.values()],
+  save_custom_theme: ({ theme }) => {
+    previewThemes.set(theme.id, theme);
+    return theme;
+  },
+  delete_custom_theme: ({ id }) => {
+    previewThemes.delete(id);
+    return null;
+  },
+  theme_admin_login: ({ password }) => {
+    if (password !== 'preview') throw new Error('Неверный пароль (в предпросмотре: preview).');
+    return { token: 'preview', expiresAt: Date.now() + 3600 * 1000 };
+  },
+  theme_admin_publish_themes: ({ token, themes }) => {
+    if (token !== 'preview') throw new Error('Сессия истекла — введите пароль заново.');
+    return { success: true, published: (themes || []).map((theme) => theme.id) };
+  },
 };
 
 export function invoke(command, args) {

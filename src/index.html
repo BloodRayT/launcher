@@ -33,6 +33,10 @@
   <div class="app-backdrop" aria-hidden="true"></div>
   <video id="bg-wallpaper" class="app-wallpaper" aria-hidden="true" muted loop playsinline preload="auto" disablepictureinpicture></video>
   <canvas id="bg-embers" class="app-embers" aria-hidden="true"></canvas>
+  <!-- Живой фон пользовательской темы: картинка, видео или градиент -->
+  <div id="custom-theme-bg" class="custom-theme-bg hidden" aria-hidden="true"></div>
+  <!-- Слой пользовательской темы: кнопки и картинки поверх интерфейса -->
+  <div id="custom-theme-layer" class="custom-theme-layer hidden"></div>
 
   <header data-tauri-drag-region class="app-header glass-rail">
     <div class="flex items-center gap-3 pointer-events-none">
@@ -368,6 +372,11 @@
             <button type="button" class="theme-card" data-theme-choice="copper" aria-pressed="false"><img src="themes/copper.jpg" alt="" /><span>Медный цех</span></button>
             <button type="button" class="theme-card" data-theme-choice="lava" aria-pressed="false"><img src="themes/lava.jpg" alt="" /><span>Лава</span></button>
             <button type="button" class="theme-card" data-theme-choice="amber" aria-pressed="false"><img src="themes/amber.jpg" alt="" /><span>Янтарь</span></button>
+          </div>
+          <div id="custom-theme-grid" class="theme-grid custom-theme-grid hidden" role="radiogroup" aria-label="Свои темы"></div>
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <p class="text-[11px] text-slate-500">Своя тема — это картинки, текст, плашки и кнопки с действиями поверх выбранной базовой темы.</p>
+            <button type="button" id="btn-open-theme-editor" class="btn-outline text-xs px-4 shrink-0">Редактор тем</button>
           </div>
         </section>
       </div>

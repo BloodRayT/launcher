@@ -3,6 +3,7 @@
 mod accounts;
 mod feeds;
 mod skins;
+mod themes;
 
 use fenix_core::assets::{verify_assets, AssetAudit};
 use fenix_core::config::{
@@ -334,6 +335,11 @@ fn main() {
             get_launcher_version,
             get_config,
             save_launcher_config,
+            themes::list_custom_themes,
+            themes::save_custom_theme,
+            themes::delete_custom_theme,
+            themes::theme_admin_login,
+            themes::theme_admin_publish_themes,
             get_game_dir,
             set_game_dir,
             open_game_dir,

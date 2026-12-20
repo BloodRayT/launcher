@@ -48,6 +48,9 @@ install_backend() {
   cd "${INSTALL_DIR}/backend"
   [ -f .env ] || cp .env.example .env
   chmod 600 .env
+  # Пароль редактора тем: создаём заготовку, если файла ещё нет, и не перезаписываем существующий.
+  [ -f theme_editor_password.txt ] || cp theme_editor_password.txt.example theme_editor_password.txt
+  chmod 600 theme_editor_password.txt
   for profile in "${PROFILES[@]}"; do
     for sub in "${PROFILE_DIRS[@]}"; do
       mkdir -p "storage/${profile}/${sub}"

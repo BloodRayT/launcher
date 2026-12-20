@@ -3,10 +3,11 @@ import { byId } from './core.js';
 
 let opener = null;
 let kind = '';
+let closeHandler = null;
 
 /** Пока открыто окно, основной интерфейс недоступен и для клавиатуры. */
 function setBackgroundInert(inert) {
-  document.querySelectorAll('body > header, #app-shell').forEach((element) => {
+  document.querySelectorAll('body > header, #app-shell, #custom-theme-layer').forEach((element) => {
     element.inert = inert;
   });
 }
@@ -16,7 +17,10 @@ export function openModalKind() {
   return kind;
 }
 
-export function openGlassModal({ title, html, wide = false, kind: modalKind = '' }) {
+export function openGlassModal({ title, html, wide = false, kind: modalKind = '', onClose = null }) {
+  // Предыдущее окно заменяется: сначала даём его обработчику закрыться.
+  if (!byId('glass-modal').classList.contains('hidden')) closeHandler?.();
+  closeHandler = typeof onClose === 'function' ? onClose : null;
   opener = document.activeElement;
   kind = modalKind;
   byId('glass-modal-title').textContent = title;
@@ -43,5 +47,8 @@ export function closeGlassModal() {
   setBackgroundInert(false);
   // Удаление содержимого останавливает плеер и звук трансляции.
   byId('glass-modal-body').innerHTML = '';
+  const finish = closeHandler;
+  closeHandler = null;
+  finish?.();
   opener?.focus?.();
 }

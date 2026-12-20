@@ -11,12 +11,18 @@ import { SHOP_URL, shopGridHtml } from './shop.js';
 import { DEFAULT_SKIN, createSkinStage, readSkinFile } from './skin.js';
 import { openSkinCatalog } from './skin-catalog.js';
 import { bindHeroVideo } from './hero-video.js';
+import { setHeroImage } from './hero-image.js';
 import { CLOSE_AFTER_LAUNCH_MS, applyMotion, isCloseAfterLaunch, isMotionOff, setCloseAfterLaunch, setMotionOff } from './motion.js';
 import { bindElyAccount, isElySignedIn, renderElyBox } from './ely-account.js';
 import { bindMsAccount, isMsSignedIn, renderMsBox } from './ms-account.js';
 import { checkForUpdates } from './updates.js';
 import { bindAvatar } from './avatar.js';
 import { closeGlassModal, openGlassModal, openModalKind, replaceModalBody } from './modal.js';
+import { openThemeEditor } from './theme-editor.js';
+import { BUNDLED_THEMES } from './bundled-themes.js';
+import {
+  BASE_THEMES, customThemeChoice, normalizeTheme, renderThemeBackground, renderThemeLayer, resolveThemeChoice,
+} from './theme-engine.js';
 import { readList, readNumber, writeList, writeNumber } from './storage.js';
 import { changedSlots, connectivityLabel, escapeHtml, isValidUsername, unseenPostIds } from './utils.js';
 
@@ -97,7 +103,11 @@ function renderHero(animate) {
   hero.dataset.loader = build.loader;
   hero.dataset.shaders = String(build.shaders);
   // Адрес картинки абсолютный: относительный разрешился бы от файла стилей, а не от страницы.
-  hero.style.setProperty('--hero-image', `url("${new URL(build.banner, document.baseURI).href}")`);
+  setHeroImage(
+    hero,
+    new URL(build.banner, document.baseURI).href,
+    new URL('baner.webp', document.baseURI).href,
+  );
   // Названия FenixCraft и FenixClient в цветах чата Minecraft: Fenix — §e, остальное — §b.
   // Vanilla целиком жёлтая (§e).
   const brand = build.name.match(/^Fenix(\w+)$/);
@@ -164,24 +174,186 @@ function bindBuildsChip() {
   });
 }
 
-const THEMES = ['emerald', 'neonset', 'copper', 'lava', 'amber'];
+const THEMES = BASE_THEMES;
+let localThemes = [];
+let customThemes = [];
+let appliedThemeChoice = 'emerald';
+let themeAdminToken = '';
+const THEME_UI_VARS = [
+  '--accent', '--accent-soft', '--accent-rgb', '--accent-soft-rgb', '--accent-gradient',
+  '--ft-highlight', '--ft-highlight-strength', '--ft-ui-glow', '--ft-nav-width', '--ft-nav-opacity',
+  '--ft-panel-opacity', '--ft-panel-radius',
+];
+
+function hexToRgb(value) {
+  const raw = String(value || '').replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(raw)) return '16 185 129';
+  return [0, 2, 4].map((offset) => parseInt(raw.slice(offset, offset + 2), 16)).join(' ');
+}
+
+function rebuildThemes() {
+  const map = new Map(localThemes.map((theme) => [theme.id, theme]));
+  for (const raw of BUNDLED_THEMES) {
+    const theme = normalizeTheme(raw);
+    if (!map.has(theme.id)) map.set(theme.id, theme);
+  }
+  customThemes = [...map.values()];
+  renderCustomThemeCards();
+}
+
+function renderCustomThemeCards() {
+  const grid = byId('custom-theme-grid');
+  if (!grid) return;
+  grid.classList.toggle('hidden', customThemes.length === 0);
+  grid.innerHTML = customThemes.map((theme) => `
+    <button type="button" class="theme-card" data-theme-choice="${escapeHtml(customThemeChoice(theme.id))}" aria-pressed="false">
+      <img src="themes/${escapeHtml(theme.base)}.jpg" alt="" /><span>${escapeHtml(theme.name)}</span>
+    </button>`).join('');
+}
+
+function applyThemeUi(custom) {
+  const root = document.documentElement;
+  root.classList.toggle('has-custom-ui', Boolean(custom));
+  root.classList.toggle('theme-custom-replace', custom?.ui?.replace === true);
+  root.dataset.ftNav = custom?.ui?.navPosition === 'right' ? 'right' : 'left';
+  if (!custom) {
+    for (const name of THEME_UI_VARS) root.style.removeProperty(name);
+    return;
+  }
+  const ui = custom.ui;
+  root.style.setProperty('--accent', ui.accent);
+  root.style.setProperty('--accent-soft', ui.accent2);
+  root.style.setProperty('--accent-rgb', hexToRgb(ui.accent));
+  root.style.setProperty('--accent-soft-rgb', hexToRgb(ui.accent2));
+  root.style.setProperty('--accent-gradient', `linear-gradient(180deg, ${ui.accent2}, ${ui.accent})`);
+  root.style.setProperty('--ft-highlight', ui.highlight);
+  root.style.setProperty('--ft-highlight-strength', String(ui.highlightStrength));
+  root.style.setProperty('--ft-ui-glow', String(ui.glow));
+  root.style.setProperty('--ft-nav-width', `${ui.navWidth}px`);
+  root.style.setProperty('--ft-nav-opacity', String(ui.navOpacity / 100));
+  root.style.setProperty('--ft-panel-opacity', String(ui.panelOpacity / 100));
+  root.style.setProperty('--ft-panel-radius', `${ui.panelRadius}px`);
+}
 
 function applyTheme(theme) {
-  const known = THEMES.includes(theme) ? theme : 'emerald';
-  document.documentElement.dataset.theme = known;
+  const resolved = resolveThemeChoice(theme, customThemes);
+  document.documentElement.dataset.theme = resolved.base;
+  appliedThemeChoice = resolved.value;
+  const layer = byId('custom-theme-layer');
+  if (layer) {
+    if (resolved.custom) {
+      renderThemeLayer(layer, resolved.custom, { interactive: true, background: false });
+      layer.classList.remove('hidden');
+    } else {
+      layer.replaceChildren();
+      layer.classList.add('hidden');
+    }
+  }
+  renderThemeBackground(byId('custom-theme-bg'), resolved.custom);
+  applyThemeUi(resolved.custom);
   document.querySelectorAll('[data-theme-choice]').forEach((el) => {
-    el.setAttribute('aria-pressed', String(el.dataset.themeChoice === known));
+    el.setAttribute('aria-pressed', String(el.dataset.themeChoice === resolved.value));
+  });
+}
+
+async function loadCustomThemes() {
+  try {
+    const list = await invoke('list_custom_themes');
+    localThemes = Array.isArray(list) ? list.map((theme) => normalizeTheme(theme)) : [];
+  } catch {
+    localThemes = [];
+  }
+  rebuildThemes();
+}
+
+function openThemeAdminGate() {
+  openGlassModal({
+    title: 'Редактор тем — вход администратора',
+    kind: 'theme-admin',
+    html: `
+      <div class="te-admin-gate">
+        <p class="te-hint">Редактор тем доступен только администратору. Введите пароль — он проверяется на сервере.</p>
+        <label class="te-field"><span>Пароль</span><input id="theme-admin-password" class="te-input" type="password" autocomplete="current-password" maxlength="256" /></label>
+        <p id="theme-admin-error" class="te-status is-error" role="alert"></p>
+        <button type="button" id="theme-admin-login" class="btn-primary text-xs px-4 py-2 self-start">Войти</button>
+      </div>`,
+  });
+  const input = byId('theme-admin-password');
+  const error = byId('theme-admin-error');
+  const button = byId('theme-admin-login');
+  const submit = async () => {
+    if (button.disabled) return;
+    const password = input.value;
+    if (!password) { error.textContent = 'Введите пароль.'; return; }
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      const result = await invoke('theme_admin_login', { password });
+      themeAdminToken = String(result?.token || '');
+      if (!themeAdminToken) throw new Error('Сервер не вернул токен.');
+      closeGlassModal();
+      openThemeEditorModal();
+    } catch (err) {
+      error.textContent = String(err?.message || err);
+      button.disabled = false;
+      input.focus();
+    }
+  };
+  button.addEventListener('click', submit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submit();
+    }
+  });
+  input.focus();
+}
+
+function openThemeEditorModal() {
+  openThemeEditor({
+    themes: localThemes,
+    activeTheme: appliedThemeChoice,
+    async onSave(theme) {
+      const saved = await invoke('save_custom_theme', { theme });
+      const normalized = normalizeTheme(saved ?? theme);
+      const index = localThemes.findIndex((item) => item.id === normalized.id);
+      if (index >= 0) localThemes[index] = normalized;
+      else localThemes.push(normalized);
+      rebuildThemes();
+      applyTheme(appliedThemeChoice);
+      return normalized;
+    },
+    async onDelete(id) {
+      await invoke('delete_custom_theme', { id });
+      localThemes = localThemes.filter((item) => item.id !== id);
+      rebuildThemes();
+      if (currentConfig.theme === customThemeChoice(id) && !customThemes.some((item) => item.id === id)) {
+        await persistConfig({ theme: 'emerald' });
+      }
+      applyTheme(currentConfig.theme);
+    },
+    async onApply(id) {
+      const value = customThemeChoice(id);
+      applyTheme(value);
+      await persistConfig({ theme: value });
+      applyTheme(currentConfig.theme);
+      return currentConfig.theme === value;
+    },
+    async onPublish(themes) {
+      return invoke('theme_admin_publish_themes', { token: themeAdminToken, themes });
+    },
   });
 }
 
 function bindTheme() {
-  document.querySelectorAll('[data-theme-choice]').forEach((el) => {
-    el.addEventListener('click', async () => {
-      applyTheme(el.dataset.themeChoice);
-      await persistConfig({ theme: el.dataset.themeChoice });
-      applyTheme(currentConfig.theme);
-    });
+  document.addEventListener('click', async (event) => {
+    const el = event.target.closest?.('[data-theme-choice]');
+    if (!el) return;
+    applyTheme(el.dataset.themeChoice);
+    await persistConfig({ theme: el.dataset.themeChoice });
+    applyTheme(currentConfig.theme);
   });
+  byId('btn-open-theme-editor')?.addEventListener('click', openThemeAdminGate);
 }
 
 // --- Новости ---
@@ -810,6 +982,34 @@ function bindWindowControls() {
 }
 
 function activateElement(target) {
+  const themeButton = target.closest('[data-theme-action]');
+  if (themeButton) {
+    const action = themeButton.dataset.themeAction;
+    const value = themeButton.dataset.themeValue || '';
+    if (action === 'tab') switchTab(TABS.includes(value) ? value : 'home');
+    else if (action === 'url') openUrl(value);
+    else if (action === 'launch') startGame();
+    else if (action === 'theme') {
+      const choice = resolveThemeChoice(value === 'emerald' ? 'neonset' : value, customThemes).value;
+      applyTheme(choice);
+      persistConfig({ theme: choice }).then(() => applyTheme(currentConfig.theme));
+    } else if (action === 'settings') {
+      switchTab('settings');
+      byId(`set-${value}`)?.scrollIntoView({ block: 'start' });
+    } else if (action === 'news') openNewsModal();
+    else if (action === 'updates') openUpdatesModal();
+    else if (action === 'twitch') openTwitchModal();
+    else if (action === 'copy-ip') {
+      navigator.clipboard?.writeText(value).catch(() => {});
+    } else if (action === 'folder') {
+      invoke('open_game_dir').catch((error) => showError({ title: 'Папка не открылась', message: String(error), hint: '' }));
+    } else if (action === 'fullscreen') {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      else document.documentElement.requestFullscreen?.();
+    } else if (action === 'minimize') invoke('window_minimize').catch(() => {});
+    else if (action === 'close') invoke('window_close').catch(() => {});
+    return;
+  }
   const external = target.closest('[data-external]');
   if (external) {
     openUrl(external.dataset.external);
@@ -982,6 +1182,13 @@ async function start() {
   bindTheme();
 
   currentConfig = await invoke('get_config');
+  await loadCustomThemes();
+  if (typeof currentConfig.theme === 'string' && currentConfig.theme.startsWith('custom:')) {
+    const themeId = currentConfig.theme.slice('custom:'.length);
+    if (!customThemes.some((theme) => theme.id === themeId)) {
+      currentConfig = await persistConfig({ theme: 'emerald' });
+    }
+  }
   applyTheme(currentConfig.theme);
   if (buildsPanelHidden() && currentConfig.selectedVersion !== '1.21.1-iris-neoforge') { currentConfig = { ...currentConfig, selectedVersion: '1.21.1-iris-neoforge' }; persistConfig({ selectedVersion: '1.21.1-iris-neoforge' }); }
   accountTab = isMs() ? 'microsoft' : isEly() ? 'ely' : 'offline';

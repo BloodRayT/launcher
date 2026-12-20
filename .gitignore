@@ -8,3 +8,7 @@ __pycache__/
 .env
 backend/data/
 backend/updates/
+# Пароль редактора тем хранится только на сервере/локально и не коммитится.
+backend/theme_editor_password.txt
+# Временные скриншоты браузерного предпросмотра.
+.preview/

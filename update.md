@@ -4,6 +4,135 @@
 
 ---
 
+## 1.0.33 — релиз: редактор тем, обновлённые темы, баннер героя
+
+Статус: подготовка релиза 1.0.33. Версия поднята до 1.0.33, `RELEASE_NOTES.md` обновлён; коммит, тег `v1.0.33`, сборка GitHub Actions и публикация — после прохождения проверок.
+
+### Что вошло в версию
+
+- Редактор кастомных тем с админ-доступом, живым фоном, настройкой интерфейса, действиями кнопок, локальным сохранением и публикацией на GitHub — см. раздел «Редактор кастомных тем» ниже.
+- Аудит тем и переделка Неонзаката по макету и листу ассетов, обновлённые миниатюры тем — см. раздел «После 1.0.32» ниже. Изумрудная тема не менялась.
+- Баннер героя: `src/hero-image.js` ставит абсолютный URL баннера сборки и при ошибке загрузки откатывается на `baner.webp`; в `renderHero` подключён `setHeroImage`. Причина пропажи баннера в предпросмотре — остановленный локальный сервер, отдававший `src/`.
+- Браузерный предпросмотр: `scripts/preview.mjs` + `npm run preview` (локальный сервер `src/` на `http://127.0.0.1:8123/`).
+
+### Подготовка релиза
+
+- Версия 1.0.32 → 1.0.33 в `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`; в `RELEASE_NOTES.md` добавлен раздел «Версия 1.0.33». `npm run check:versions` — ок.
+- Пароль редактора тем не попадает в репозиторий и Docker-образ: `backend/theme_editor_password.txt` добавлен в `.gitignore` и `backend/.dockerignore`; создан образец `backend/theme_editor_password.txt.example` (только комментарии). `backend/deploy/install.sh` при отсутствии файла копирует образец и выставляет права 600, существующий файл не перезаписывает. Проверено: сам пароль в других файлах репозитория не встречается.
+- `.preview/` (временные скриншоты) добавлен в `.gitignore`.
+- Проверки перед коммитом: `npm run build` (Tailwind + `bundle:themes`, тем для сборки — 0), `npm test` — 56/56, `npm run check:versions` — ок, `pytest` бэкенда — 51 passed, `cargo fmt --all --check` — чисто, `cargo clippy --workspace --all-targets -- -D warnings` — чисто, `cargo test -p fenix-core` — 147 passed (118 + 8 + 21), `cargo test --bin fenixcraft-launcher` — 6 passed, `bash -n backend/deploy/install.sh` — ок. `src-tauri/src/themes.rs` отформатирован `cargo fmt`.
+- Замечание по выкладке: на `http://fenixcraft.ru/api/launcher/admin/login` пока 404 — бэкенд на сервере ещё не обновлён. Для работы редактора в релизе нужно выложить новый бэкенд (с `theme_editor.py`), прописать пароль в `backend/theme_editor_password.txt` на сервере и задать `GITHUB_TOKEN` в окружении.
+
+---
+
+## Редактор кастомных тем (версия 1.0.33)
+
+Статус: включено в релиз 1.0.33 (см. `RELEASE_NOTES.md`); версия поднята до 1.0.33. Пароль администратора задаётся в `backend/theme_editor_password.txt` (файл в `.gitignore` и `.dockerignore`, образец — `theme_editor_password.txt.example`; `install.sh` создаёт заготовку на сервере), для публикации нужен `GITHUB_TOKEN` в окружении бэкенда.
+
+### Что сделано
+
+- **Формат темы v2** (`src/theme-engine.js`): `{version:2, id, name, base, override, background, ui, elements[]}`. Базой и целью переопределения могут быть только 4 темы (`neonset`, `copper`, `lava`, `amber`); оригинальный `emerald` редактор не трогает никогда. Старые файлы v1 читаются и нормализуются. Элементы `rectangle|image|text|button` с 9 якорями, анимациями (`fade`, `slide-*`, `zoom`, `pulse`, `float`, `rotate`, `glow`, `blink`, `shake`) и лимитами на размер/число/картинки.
+- **Живой фон темы**: `base | image | video | gradient | animated` (для видео только HTTPS); затемнение, прозрачность, blur, скорость анимации градиента. Рисуется в `#custom-theme-bg` под интерфейсом.
+- **Настройка интерфейса (`ui`)**: акценты, цвет/сила подсветки, свечение, ширина/сторона/прозрачность меню, прозрачность и радиус панелей, `replace: true` — рисовать лаунчер с нуля (скрывает стандартный интерфейс, оставляя фон и элементы темы).
+- **Действия кнопок**: `none | tab | url | launch | theme | settings | news | updates | twitch | copy-ip | folder | fullscreen | minimize | close`. `theme` переключает на `custom:<id>` или одну из 4 базовых тем; `settings` открывает нужный раздел настроек (`perf|java|versions|files|theme`); `copy-ip` копирует указанный текст (по умолчанию `play.fenixcraft.ru`). Обработка действий — `activateElement` в `src/renderer.js`.
+- **Редактор** (`src/theme-editor.js`): выбор базы без `emerald`, чекбокс «Заменить базовую», панели фона и `ui`, выбор темы для действия, подсказки, предпросмотр фона, публикация.
+- **Сохранение локально у админа** (`src-tauri/src/themes.rs`): команды `list_custom_themes`, `save_custom_theme`, `delete_custom_theme`; файлы `<game_dir>/themes/<id>.json`, атомарная запись, безопасный id, лимит 9 МБ, битые файлы пропускаются. Зарегистрированы в `src-tauri/src/main.rs`. Темы из `published-themes/*.json` вшиваются в сборку (`scripts/bundle-themes.mjs` → `src/bundled-themes.js`, подключено к `beforeDevCommand`/`beforeBuildCommand` и `npm run build`).
+- **Доступ администратора** (`backend/theme_editor.py`): `POST /api/launcher/admin/login` проверяет пароль из отдельного файла `THEME_EDITOR_PASSWORD_FILE` (по умолчанию `backend/theme_editor_password.txt`, первый непустой некомментарный ряд; пустой файл = вход запрещён). HMAC-токен на 12 часов подписан текущим паролем — смена пароля инвалидирует сессии; constant-time сравнение, rate limit 8 попыток / 300 с по IP. В лаунчере перед редактором — модалка ввода пароля (`openThemeAdminGate` в `src/renderer.js`); Rust-команды `theme_admin_login` и `theme_admin_publish_themes` ходят на `backend_url` из конфига.
+- **Публикация на GitHub** (`POST /api/launcher/admin/publish`): проверяет токен и темы (запрет `emerald`, только 4 базы, лимиты размера), коммитит `published-themes/<id>.json` через GitHub API (`GITHUB_TOKEN`, `GITHUB_REPO=BloodRayT/launcher`, `GITHUB_BRANCH=main`). Кнопка «Выгрузить на GitHub» в редакторе. Опубликованные темы попадают в следующую сборку для всех игроков.
+- **Конфиги**: `backend/docker-compose.yml` (env и volume для файла пароля), `backend/.env.example`, CSP в `src-tauri/tauri.conf.json` (`media-src 'self' https: data:` для видео-фона).
+- **Стили**: `.ft-bg`, анимации `.ft-anim-*`, подсветка/`ui`-переменные, `.te-group`, `.te-admin-gate` в `src/styles/input.css`; `tailwind.css` пересобран.
+- **Тесты**: `tests/theme-engine.test.js` обновлён под v2 (override, запрет `emerald`, фон/ui, анимации, действия); `tests/hero-image.test.js` — баннер hero и откат на `baner.webp` при ошибке загрузки; `backend/tests/test_theme_editor.py` (логин, смена пароля, rate limit, публикация и валидация тем). Прогон: 56 JS-тестов, 51 pytest, 6 Rust-тестов — все зелёные.
+- `backend/.env.example` — `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BRANCH`; `backend/theme_editor_password.txt.example` — образец файла пароля; `backend/deploy/install.sh` — создаёт файл пароля с правами 600, если его ещё нет; `backend/theme_editor_password.txt` и `.preview/` добавлены в `.gitignore`.
+- `scripts/preview.mjs` + `npm run preview` — локальный сервер предпросмотра `src/` на `http://127.0.0.1:8123/`.
+- `src/hero-image.js` — установка баннера hero и откат на `baner.webp` при ошибке загрузки картинки сборки; `src/renderer.js` использует его в `renderHero`.
+- **Предпросмотр в браузере**: `npm run preview` (`scripts/preview.mjs`) поднимает локальный сервер над `src/` на `http://127.0.0.1:8123/` — без него вкладка предпросмотра остаётся без картинок (`banners/fenixcraft.webp` и др.). Баннер hero (`src/hero-image.js`) при ошибке загрузки картинки сборки откатывается на `baner.webp`.
+
+---
+
+## После 1.0.32 — аудит тем и переделка Неонзаката (версия 1.0.33)
+
+Статус: включено в релиз 1.0.33 (см. `RELEASE_NOTES.md`).
+
+### Что просил пользователь
+
+- Провести UI/UX-аудит всех тем, кроме оригинального Изумруда, скиллом `impeccable` и сказать, что можно улучшить.
+- Изумрудную тему не трогать никогда.
+- Выбранный объём: CSS-правки + перегенерация миниатюр тем.
+- Отдельно: переделать Неонзакат «точь в точь» по присланному макету и листу ассетов.
+
+### Общие правки тем (copper, lava, amber, neonset)
+
+- Градиент заголовка героя `--hero-gradient` у каждой темы свой: copper `#fbbf24 → #f97316`, lava `#ff9a3c → #ff5a1f`, amber `#ffd77a → #f0b23c`; у neonset — зелёный → циан → фиолет → розовый (см. ниже). Раньше во всех четырёх темах был одинаковый зелёно-циан-маджентовый.
+- Радужная `--card-gradient` убрана с обычных `.glass-card` и `.skin-stage` — они берут двухцветный/темный `--accent-gradient`; радужная обводка осталась только у героя и рамки окна.
+- Крупным поверхностям не-изумрудных тем (`.glass-card`, `.glass-panel`, `.modal-card`, `.news-card`, `.server-card`, `.build-card`, `.theme-card`, `.theme-card img`, `.hero`, `.skin-stage`) заданы прямые углы `border-radius: 0` — под пиксельную/индустриальную рамку окна (для neonset затем переопределяются свои скругления).
+- У Янтаря и Лавы убраны Georgia-серифные заголовки разделов — вернулся общий шрифт.
+- Палитра Янтаря переведена на один янтарный акцент: `--accent: #f0b23c`, `--accent-soft: #ffd77a`, `--accent-ink: #2a1804`, фон `--bg: #0d0a05`, подложка `rgba(26, 19, 10, 0.7)`, тёплые `--build-shadow`, `--build-checked-glow`, `--selected-bg`; кнопка «Сменить скин» стала янтарной. Зелёный оставлен только у индикатора «онлайн» (`.server-status.is-online`).
+- Миниатюры тем `src/themes/{neonset,copper,lava,amber}.jpg` (480×309) перегенерированы из свежих скриншотов браузерного превью; `emerald.jpg` не тронута. Лава на миниатюре теперь стальная, а не старый фиолетовый неон 1.0.29. Копии прежних миниатюр — в `Temp\opencode\thumb_backup_1.0.32`.
+
+### Неонзакат: первая попытка (отклонена)
+
+Сначала были нарезаны и перекрашены ассеты из `fenixcraft_industrial_neon_skin.zip` (оранжево-фиолетовый индустриальный пак): `heroframe.png`, `charframe.png`, `newsframe.png`, `cardframe.png`, `pillgreen/cyan/magenta.png`. Пользователь результат не принял («Мне не нравится перерисуй со скиллом, всё заново, вот тебе ассеты дизайна») и прислал лист ассетов в палитре темы. Перекрашенные ассеты удалены, индустриальный пак не используется.
+
+### Неонзакат: финальная переделка по листу ассетов
+
+Источник: `C:\Users\BloodRayT\Downloads\c4bba3a9-05ea-437b-aaab-634ba36d46d4.webp` (1344×756 RGBA, прозрачный фон) и макет `ccf28da4-f523-46f7-a49c-3a5c04fe7349.png`. Из листа с сохранением альфы вырезаны и добавлены в `src/themes/neonset/`:
+
+- `heroframe.png` — рамка героя (449×292);
+- `newsframe.png` — рамка-контейнер блока новостей (450×115);
+- `pod.png` — капсула-портал персонажа с платформой (174×293);
+- `profileframe.png` — рамка виджета профиля (168×72);
+- `sidebarframe.png` — панель сайдбара (169×320);
+- `corner_tl.png`, `corner_tr.png`, `corner_bl.png`, `corner_br.png` — угловые кронштейны (~90×89).
+
+Токены темы `[data-theme="neonset"]` в `input.css`: `--bg: #070b13`, `--surface: rgba(9, 16, 28, 0.84)`, `--accent: #2fe3a4`, `--accent-soft: #5cf2b0`, `--accent-ink: #041a14`, `--accent-rgb: 47 227 164`, `--accent-soft-rgb: 92 242 176`, `--accent-gradient: linear-gradient(135deg, #3df5a7, #22d3ee 40%, #c05cff 75%, #f472b6)`, `--hero-gradient: linear-gradient(90deg, #3df5a7, #22d3ee 40%, #c05cff 75%, #f472b6)`, `--selected-bg: rgb(10 46 38 / 0.78)`.
+
+Весь блок `html[data-theme="neonset"] ...` (конец `input.css`) переписан с нуля:
+
+- **Окно:** `body` без старой `border-image`-рамки, `border-radius: 0`, внутренний отступ 14px, фон `#070b13`; `body::before` (absolute, inset 0, z-index 60, pointer-events none) рисует четыре угловых кронштейна из листа и градиентные неоновые линии по четырём краям (розовый → циан → зелёный → фиолетовый) со свечением через `drop-shadow`.
+- **Фон:** `.app-backdrop` — тёмная градиентная подложка + `hero.jpg`, `blur(10px) brightness(0.55) saturate(1.2)`; `#bg-wallpaper` приглушён.
+- **Шапка и панели:** тёмная шапка с тонкой циановой линией и свечением; `.header-icon` в тёмных скруглённых рамках с neon-hover; `.version-badge` в зелёной рамке; левый сайдбар — фон `sidebarframe.png` с тёмным градиентом, без металлической текстуры и backdrop-blur; правый сайдбар — тёмный градиент с циановой левой линией.
+- **Навигация:** `.nav-btn` прозрачные, скругление 10px, hover с лёгкой циановой рамкой; `.active-nav` — скруглённая зелёная рамка `rgba(52, 240, 170, 0.85)`, градиентная зелёная заливка, свечение, зелёная иконка.
+- **Профиль:** карточка `.glass-card` в сайдбаре — рамка `profileframe.png` (`border-image: 28 / 10px`), тёмная заливка `padding-box`, свечение, без backdrop-blur, `overflow: visible` (меню выбора аккаунта не режется).
+- **Герой:** рамка `heroframe.png` (`border-image: 20 / 14px`), скругление 0, тёмная подложка, двойное неоновое свечение; `section.hero { overflow: visible }` — меню версий не режется рамкой. `.hero-art` — свои градиенты + `--theme-hero` с `saturate(1.25) contrast(1.05)`. `.hero-title` — новый градиент + `drop-shadow` свечение. `.hero-chip` — тёмные капсулы с зелёной обводкой. `.play-button` — градиент зелёный → циан → фиолет → розовый, тёмный текст, неоновая рамка и свечение. `.hero-icon-btn` и `.version-picker-button` — тёмные скруглённые 12px с циановой обводкой; `.version-picker-icon` — круглая градиентная; `.version-menu` — тёмное скруглённое 14px с циановой рамкой и свечением; `#version-list { max-height: 10rem }` — при 20 релизах меню целиком помещается внутри окна (проверено: top 264 при верхней границе окна 238). `.autojoin` — тёмные пилюли с циановой рамкой.
+- **Сборки:** `.build-card` — скругление 12px, тёмный фон, цветные неоновые рамки по `data-build` (26.2 — зелёная, latest-vanilla — циан, 1.21.1 — фиолет, forge — розовая, vanilla 1.21.11 — пурпур) с соответствующим свечением; выбранная — усиленное зелёное свечение.
+- **Новости:** секция `#tab-home > section[aria-labelledby="news-heading"]` целиком в рамке `newsframe.png` (`border-image: 24 / 14px`), тёмная подложка `padding-box`, внутренние отступы и свечение; `.news-card` — скругление 12px, тёмный фон, циановая рамка, hover ярче.
+- **Серверы:** `.server-card` — скругление 12px, тёмный фон, тонкая серая рамка; `.is-selected` — зелёная рамка, зелёная градиентная заливка, свечение; `.server-icon` и `.copy-ip` — в циановых рамках.
+- **Персонаж:** `.skin-stage` — фон `pod.png` (`center / 100% 100%`), без рамки/скругления, свечение, `min-height: 280px`; `.skin-poses` — тёмная скруглённая пилюля с циановой рамкой, активная — зелёная полупрозрачная с зелёным текстом; `.skin-actions .btn-skin` — тёмные скруглённые 12px кнопки с обводкой, «Сменить скин» — зелёная, «Выбрать скин» — зелёно-фиолетовая заливка и фиолетовая рамка.
+- **Остальные экраны:** настройки, FAQ, магазин, консоль, модалки — тёмные скруглённые 12px карточки с градиентной неоновой рамкой (зелёный → циан → фиолет) без текстуры металла; `.theme-card` — скругление 12px с зелёной рамкой у выбранной; `.field` тёмные с циановой рамкой; `.btn-primary` — градиент зелёный → циан → фиолет с тёмным текстом; `.btn-outline` и `.btn-ghost` — тёмные с циановыми рамками; `.settings-title` — зелёный.
+
+### Проверка
+
+- `npm run build:css` — ок (после каждого этапа).
+- `npm test` — 38/38.
+- Браузерное превью `http://localhost:8017/index.html` (вкладка на 8017): тема через `document.documentElement.dataset.theme='neonset'`; 0 ошибок консоли; проверены главная (с панелью сборок и без), настройки, открытое меню версий с 20 релизами; `border-radius`, `border-image`, акцент и градиенты сверены через computed styles.
+- Миниатюра `src/themes/neonset.jpg` (480×309) перегенерирована с финального скриншота; бэкап предыдущей — в `Temp\opencode\thumb_backup_neon_v2\neonset_prev.jpg`.
+
+### Не сделано / осталось
+
+- Живой прогон в окне Tauri (WebView2) не проводился — только браузерное превью.
+- Фоновый арт героя Неонзаката `src/themes/neonset/hero.jpg` оставлен прежним (ночной Minecraft-пейзаж): отдельного ассета с киберпанк-лесом из макета в наборе не было.
+- Рамка окна старого типа `src/themes/neonset/window.png` и `metal.jpg` больше не используются в CSS Неонзаката, но файлы оставлены.
+- `impeccable detect` не запускался; доступна версия Impeccable v4.13.16 (обновление — только по согласию пользователя); `.impeccable/design.json` устарел после правки DESIGN.md.
+
+### Изменённые и добавленные файлы
+
+- `M src/styles/input.css` — правки всех не-изумрудных тем, полный блок Неонзаката.
+- `M src/themes/neonset.jpg`, `M src/themes/copper.jpg`, `M src/themes/lava.jpg`, `M src/themes/amber.jpg` — новые миниатюры.
+- `?? src/themes/neonset/{corner_tl,corner_tr,corner_bl,corner_br,heroframe,newsframe,pod,profileframe,sidebarframe}.png` — новые ассеты Неонзаката.
+- `?? .preview/` — временные скриншоты проверки, не коммитить.
+
+---
+
+## 1.0.32 — Лава из Industrial-пака, выравнивание, версия 1.0.32
+
+Статус: опубликовано 15.12.2026 (коммит `99cb69e`, тег `v1.0.32`, GitHub Actions run 49421103693 — все три платформы зелёные, 7 ассетов).
+
+- Полностью пересобрана тема «Лава» из `FenixCraft_Industrial_Classic_Pack.zip`: стальная/медная рамка окна, индустриальный герой, панель-сайдбар со слотами, трубные рамки серверов/персонажа/новостей/настроек, pill-кнопки, профиль с металлической фактурой, выравнивания по зонам (центр/лево/право), меню версий не режется героем и ограничено `#version-list { max-height: 12.5rem }`.
+- В релиз также вошли не попавшие в 1.0.31 ассетные рамки Янтаря и Неонзаката; Изумруд и Медный цех не трогались.
+- Известные хвосты: живое окно Tauri визуально не перепроверялось; `src/themes/lava/metal.jpg` не обновлён; миниатюра Лавы в 1.0.32 оставалась старой (обновлена уже в разделе «После 1.0.32»); `FENIX_MS_CLIENT_ID` не задан в GitHub; старый тег `v1.0.31` и неопубликованный черновик не удалялись.
+
+---
+
 ## 1.0.29 — темы оформления всего лаунчера
 
 Статус: пользователь одобрил превью всех тем и фикс подсветки выбранного сервера; версия поднята до 1.0.29, коммит в `main`, тег `v1.0.29`, публикация на GitHub.

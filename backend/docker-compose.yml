@@ -12,6 +12,10 @@ services:
       - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID:-}
       - TWITCH_CLIENT_SECRET=${TWITCH_CLIENT_SECRET:-}
       - TWITCH_CHANNEL=${TWITCH_CHANNEL:-bloodrayt}
+      - THEME_EDITOR_PASSWORD_FILE=/app/theme_editor_password.txt
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - GITHUB_REPO=${GITHUB_REPO:-BloodRayT/launcher}
+      - GITHUB_BRANCH=${GITHUB_BRANCH:-main}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/launcher/health')"]
       interval: 30s
@@ -31,6 +35,8 @@ services:
       - ./servers.json:/app/servers.json:ro
       # Каталог скинов и плащей (кладёт администратор) и выбор игроков.
       - ./catalog:/app/catalog:ro
+      # Пароль редактора тем: файл редактируется на сервере, контейнер читает его только на чтение.
+      - ./theme_editor_password.txt:/app/theme_editor_password.txt:ro
       - ./data:/app/data
       # Копия установщика лаунчера: сервер скачивает её с GitHub сам.
       - ./updates:/app/updates
