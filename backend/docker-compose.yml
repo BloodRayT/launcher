@@ -16,6 +16,10 @@ services:
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - GITHUB_REPO=${GITHUB_REPO:-BloodRayT/launcher}
       - GITHUB_BRANCH=${GITHUB_BRANCH:-main}
+      # Адреса прокси, которым разрешено дописывать X-Forwarded-For. По умолчанию loopback (nginx).
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1,::1}
+      # Разрешённые источники для CORS (GET-запросы). По умолчанию только страницы FenixCraft.
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://fenixcraft.ru,https://www.fenixcraft.ru}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/launcher/health')"]
       interval: 30s

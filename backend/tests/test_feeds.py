@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 import app as backend
 import feeds
+import security
 
 MANIFEST_URL = "/api/launcher/manifest/1.21.1-neoforge"
 SECRET_TOKEN = "super-secret-token"
@@ -13,7 +14,8 @@ SECRET_TOKEN = "super-secret-token"
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(backend.app)
+    security.reset_rate_limit()
+    return TestClient(backend.app, client=("127.0.0.1", 50000))
 
 
 @pytest.fixture(autouse=True)

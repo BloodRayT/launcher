@@ -18,6 +18,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+import security
+
 BASE_DIR = os.path.dirname(__file__)
 CATALOG_DIR = os.getenv("CATALOG_DIR", os.path.join(BASE_DIR, "catalog"))
 DATA_DIR = os.getenv("DATA_DIR", os.path.join(BASE_DIR, "data"))
@@ -105,14 +107,10 @@ def _load_players() -> dict:
 
 
 def _client_address(request: Request) -> str:
-    """Адрес игрока за веб-сервером: иначе все игроки выглядели бы одним адресом прокси.
-
-    Порт бекенда открыт только для веб-сервера. Настоящий адрес он дописывает в конец
-    X-Forwarded-For, а всё, что левее, мог прислать сам клиент.
+    """Адрес игрока за веб-сервером. X-Forwarded-For учитывается только от доверенного прокси,
+    поэтому подделанный заголовок не позволяет обойти ограничение частоты выбора скинов.
     """
-    forwarded = request.headers.get("x-forwarded-for", "")
-    address = forwarded.rsplit(",", 1)[-1].strip()[:MAX_ADDRESS_LENGTH]
-    return address or (request.client.host if request.client else "unknown")
+    return security.client_address(request)
 
 
 def _allow_select(address: str) -> bool:

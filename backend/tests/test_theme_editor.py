@@ -7,12 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as backend
+import security
 import theme_editor
 
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(backend.app)
+    security.reset_rate_limit()
+    # Клиент за доверенным loopback-прокси: так X-Forwarded-For учитывается как в проде.
+    return TestClient(backend.app, client=("127.0.0.1", 50000))
 
 
 @pytest.fixture

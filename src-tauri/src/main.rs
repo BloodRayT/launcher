@@ -266,9 +266,16 @@ async fn install_launcher_update(app: AppHandle, download_url: String) -> Result
             .open_url(RELEASES_PAGE, None::<&str>)
             .map_err(|err| err.to_string());
     }
+    let sha256 = known_installer_sha256(&download_url);
+    if sha256.is_empty() {
+        // Без контрольной суммы с GitHub установщик не качаем: подмена файла недопустима.
+        return app
+            .opener()
+            .open_url(RELEASES_PAGE, None::<&str>)
+            .map_err(|err| err.to_string());
+    }
     let installer = game_dir().join(INSTALLER_FILE);
     let client = download_client().map_err(|err| err.to_string())?;
-    let sha256 = known_installer_sha256(&download_url);
     let mirror = mirror_url(&current_config().backend_url, &download_url);
     download_installer(
         &client,

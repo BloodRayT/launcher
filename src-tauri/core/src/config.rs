@@ -133,6 +133,28 @@ fn default_backend_url() -> String {
     DEFAULT_BACKEND_URL.to_string()
 }
 
+/// Адрес бекенда допустим только по HTTPS. Исключение — loopback для локальной отладки.
+/// Это защищает от подмены адреса в конфиге с последующим перехватом манифестов и модов
+/// (HTTP-бекенд позволил бы атакующему подменить файлы сборки по пути).
+fn is_loopback_host(host: Option<&str>) -> bool {
+    matches!(host, Some("127.0.0.1" | "localhost" | "::1" | "[::1]"))
+}
+
+fn normalized_backend_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || OLD_BACKEND_URLS.contains(&trimmed) {
+        return default_backend_url();
+    }
+    let Ok(parsed) = reqwest::Url::parse(trimmed) else {
+        return default_backend_url();
+    };
+    match parsed.scheme() {
+        "https" => trimmed.to_string(),
+        "http" if is_loopback_host(parsed.host_str()) => trimmed.to_string(),
+        _ => default_backend_url(),
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherConfig {
@@ -280,18 +302,12 @@ impl LauncherConfig {
             "ely" if !self.ely_uuid.is_empty() => "ely",
             _ => "offline",
         };
-        let backend_is_default = self.backend_url.trim().is_empty()
-            || OLD_BACKEND_URLS.contains(&self.backend_url.as_str());
         Self {
             account_type: account_type.to_string(),
             ram: self.ram.clamp(MIN_RAM_MB, MAX_RAM_MB),
             width: self.width.max(MIN_WINDOW_SIZE),
             height: self.height.max(MIN_WINDOW_SIZE),
-            backend_url: if backend_is_default {
-                default_backend_url()
-            } else {
-                self.backend_url
-            },
+            backend_url: normalized_backend_url(&self.backend_url),
             custom_servers: migrated_servers(self.custom_servers),
             selected_version: if is_known_profile(&self.selected_version) {
                 self.selected_version
@@ -500,6 +516,38 @@ mod tests {
         .normalized();
 
         assert_eq!(custom.backend_url, "https://my.backend/api");
+    }
+
+    #[test]
+    fn backend_url_cannot_be_downgraded_to_http() {
+        // HTTP-бекенд разрешён только на loopback: иначе возможен перехват файлов сборки.
+        for insecure in [
+            "http://fenixcraft.ru/api/launcher",
+            "http://cdn.attacker.example/api",
+            "ftp://fenixcraft.ru/api",
+            "not-a-url",
+        ] {
+            let config = LauncherConfig {
+                backend_url: insecure.to_string(),
+                ..LauncherConfig::default()
+            }
+            .normalized();
+            assert_eq!(
+                config.backend_url, DEFAULT_BACKEND_URL,
+                "accepted {insecure}"
+            );
+        }
+        for local in [
+            "http://127.0.0.1:8000/api/launcher",
+            "http://localhost:8000/api/launcher",
+        ] {
+            let config = LauncherConfig {
+                backend_url: local.to_string(),
+                ..LauncherConfig::default()
+            }
+            .normalized();
+            assert_eq!(config.backend_url, local);
+        }
     }
 
     #[test]

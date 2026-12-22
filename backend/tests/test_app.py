@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as backend
+import security
 
 PROFILE = "1.21.1-neoforge"
 OPTIONS_PATH = f"/files/{PROFILE}/options.txt"
@@ -11,7 +12,8 @@ OPTIONS_PATH = f"/files/{PROFILE}/options.txt"
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(backend.app)
+    security.reset_rate_limit()
+    return TestClient(backend.app, client=("127.0.0.1", 50000))
 
 
 def test_servers_are_served_from_the_committed_file(client: TestClient) -> None:

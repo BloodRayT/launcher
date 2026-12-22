@@ -19,6 +19,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+import security
+
 BASE_DIR = os.path.dirname(__file__)
 PASSWORD_FILE = os.getenv("THEME_EDITOR_PASSWORD_FILE", os.path.join(BASE_DIR, "theme_editor_password.txt"))
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
@@ -68,9 +70,7 @@ class DeleteThemeRequest(BaseModel):
 
 
 def _client_address(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    address = forwarded.rsplit(",", 1)[-1].strip()[:MAX_ADDRESS_LENGTH]
-    return address or (request.client.host if request.client else "unknown")
+    return security.client_address(request)
 
 
 def _allow_login(address: str) -> bool:

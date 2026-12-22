@@ -10,6 +10,7 @@ import hashlib
 from urllib.parse import quote
 
 import feeds
+import security
 import skins
 import theme_editor
 import updates
@@ -31,8 +32,25 @@ app = FastAPI(
     openapi_url=None,
 )
 
-# Из браузера доступно только чтение: выбор скина отправляет сам лаунчер, ему CORS не нужен.
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"])
+# Из браузера доступно только чтение, и только со страниц FenixCraft:
+# выбор скина и админ-запросы отправляет сам лаунчер, ему CORS не нужен.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "https://fenixcraft.ru,https://www.fenixcraft.ru,http://localhost,http://127.0.0.1",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET"],
+    allow_headers=[],
+)
+
+# Заголовки безопасности и ограничение частоты публичных запросов.
+security.harden(app)
 
 STORAGE_DIR = os.path.join(os.path.dirname(__file__), "storage")
 SERVERS_FILE = os.path.join(os.path.dirname(__file__), "servers.json")

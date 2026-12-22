@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as backend
+import security
 import skins
 
 TOKEN = "a" * 32
@@ -22,7 +23,9 @@ def client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(skins, "DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(skins, "_players_cache", {"mtime": None, "players": {}})
     monkeypatch.setattr(skins, "_recent_selects", {})
-    return TestClient(backend.app)
+    security.reset_rate_limit()
+    # Клиент за доверенным loopback-прокси: так X-Forwarded-For учитывается как в проде.
+    return TestClient(backend.app, client=("127.0.0.1", 50000))
 
 
 def test_select_limit_counts_the_address_added_by_the_web_server(client: TestClient) -> None:
