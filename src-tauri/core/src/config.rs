@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const CONFIG_FILE: &str = "launcher_config.json";
-const DEFAULT_BACKEND_URL: &str = "https://fenixcraft.ru:8443/api/launcher";
-/// Адреса из прежних версий. Порт 443 на сервере занят, поэтому HTTPS работает на 8443.
+const DEFAULT_BACKEND_URL: &str = "https://fenixcraft.ru/api/launcher";
+/// Адреса из прежних версий: HTTPS работал на порту 8443, пока 443 не настроили.
 const OLD_BACKEND_URLS: [&str; 2] = [
     "http://fenixcraft.ru/api/launcher",
-    "https://fenixcraft.ru/api/launcher",
+    "https://fenixcraft.ru:8443/api/launcher",
 ];
 const DEFAULT_JVM_ARGS: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
 /// Сборки на главной в порядке показа: FenixCraft (NeoForge 26.2 с сервером сборок),

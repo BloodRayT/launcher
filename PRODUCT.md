@@ -28,7 +28,7 @@ web
 
 - Сборки: Vanilla 26.3, Vanilla 26.3 + Iris, NeoForge 1.21.1 (сервер FenixTech), NeoForge 1.21.1 + Iris, NeoForge 26.2 + Iris. Список задан в `src-tauri/core/src/config.rs` и `src/builds.js`.
 - Серверы: FenixCraft `play.fenixcraft.ru` (Vanilla 26.3), FenixTech `tech.fenixcraft.ru` (NeoForge 1.21.1). На «пиратке» вход на сервер через `/register` и `/login`.
-- Сервер сборок: FastAPI-бекенд по адресу `http://fenixcraft.ru/api/launcher` (пока только HTTP), раздаёт файлы из `storage/<сборка>/`.
+- Сервер сборок: FastAPI-бекенд по адресу `https://fenixcraft.ru/api/launcher`, раздаёт файлы из `storage/<сборка>/`.
 - Сообщество: VK `vk.ru/fenixcraft`, Twitch `bloodrayt`, Discord `discord.gg/UM7CXyN`, магазин `fenixcraft.trademc.org`.
 - Игрок открывает лаунчер перед каждой игровой сессией; во время игры лаунчер работает в фоне.
 

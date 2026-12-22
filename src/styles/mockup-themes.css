@@ -1,0 +1,116 @@
+/* Темы по макетам. Рамки нарезаны из макетов (9-slice: середина с текстом отбрасывается). */
+html[data-theme="copper"] .hero { position: relative; border-style: solid; border-color: transparent; border-width: 8px 9px 7px 10px; border-image: url("../themes/copper/mock/hero.png") 8 9 7 10 stretch; border-radius: 0; background-clip: padding-box; }
+html[data-theme="copper"] .hero::after { display: none !important; }
+html[data-theme="copper"] .skin-stage { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="copper"] .skin-stage::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 17px; border-image: url("../themes/copper/mock/stage.png") 22 stretch; }
+html[data-theme="copper"] .news-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="copper"] .news-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 5px; border-image: url("../themes/copper/mock/news.png") 5 stretch; }
+html[data-theme="copper"] aside:first-child .glass-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="copper"] aside:first-child .glass-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 13px; border-image: url("../themes/copper/mock/profile.png") 16 stretch; }
+html[data-theme="copper"] .nav-btn { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="copper"] .nav-btn::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 7px; border-image: url("../themes/copper/mock/nav.png") 8 stretch; }
+html[data-theme="lava"] .hero { position: relative; border-style: solid; border-color: transparent; border-width: 3px; border-image: url("../themes/lava/mock/hero.png") 3 stretch; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] .hero::after { display: none !important; }
+html[data-theme="lava"] .skin-stage { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] .skin-stage::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 17px; border-image: url("../themes/lava/mock/stage.png") 22 stretch; }
+html[data-theme="lava"] .news-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] .news-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 5px; border-image: url("../themes/lava/mock/news.png") 5 stretch; }
+html[data-theme="lava"] aside:first-child .glass-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] aside:first-child .glass-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 13px; border-image: url("../themes/lava/mock/profile.png") 16 stretch; }
+html[data-theme="lava"] .nav-btn { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] .nav-btn::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 7px; border-image: url("../themes/lava/mock/nav.png") 8 stretch; }
+html[data-theme="lava"] .build-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="lava"] .build-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 7px; border-image: url("../themes/lava/mock/build.png") 9 stretch; }
+html[data-theme="neonset"] .hero { position: relative; border-style: solid; border-color: transparent; border-width: 10px; border-image: url("../themes/neonset/mock/hero.png") 10 stretch; border-radius: 0; background-clip: padding-box; }
+html[data-theme="neonset"] .hero::after { display: none !important; }
+html[data-theme="neonset"] .skin-stage { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="neonset"] .skin-stage::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 17px; border-image: url("../themes/neonset/mock/stage.png") 22 stretch; }
+html[data-theme="neonset"] aside:first-child .glass-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="neonset"] aside:first-child .glass-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 13px; border-image: url("../themes/neonset/mock/profile.png") 16 stretch; }
+html[data-theme="neonset"] .build-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; background-clip: padding-box; }
+html[data-theme="neonset"] .build-card::after { content: ""; display: block !important; position: absolute; inset: -1px; background: none; transform: none; animation: none; opacity: 1; z-index: 6; pointer-events: none; border-style: solid; border-width: 7px; border-image: url("../themes/neonset/mock/build.png") 9 stretch; }
+html[data-theme="copper"] .hero-title, html[data-theme="copper"] .hero-title span { color: transparent !important; background: linear-gradient(90deg,#f97316,#22d3ee,#d946ef) !important; -webkit-background-clip: text !important; background-clip: text !important; }
+html[data-theme="copper"] .hero .play-button { background: linear-gradient(180deg,#5a2a12,#3a1a0c); color: #fff3e2; border: 2px solid #f97316; box-shadow: 0 0 16px #f9731688; }
+html[data-theme="copper"] #bg-wallpaper { opacity: .15; }
+html[data-theme="copper"] .skin-stage { background: radial-gradient(ellipse at 50% 100%, #f9731644, #0b0f12 60%); }
+html[data-theme="lava"] .hero-title, html[data-theme="lava"] .hero-title span { color: transparent !important; background: linear-gradient(90deg,#ff6a1f,#ec4899,#6d6cff) !important; -webkit-background-clip: text !important; background-clip: text !important; }
+html[data-theme="lava"] .hero .play-button { background: linear-gradient(100deg,#ff6a1f,#ff5a7a,#8b5cf6); color: #fff; border: 2px solid #ff8a3d; box-shadow: 0 0 16px #ff8a3d88; }
+html[data-theme="lava"] #bg-wallpaper { opacity: .15; }
+html[data-theme="neonset"] .hero-title, html[data-theme="neonset"] .hero-title span { color: transparent !important; background: linear-gradient(90deg,#4ade80,#22d3ee,#d946ef) !important; -webkit-background-clip: text !important; background-clip: text !important; }
+html[data-theme="neonset"] .hero .play-button { background: linear-gradient(100deg,#4ade80,#22d3ee,#c084fc); color: #04140f; border: 2px solid #d946ef; box-shadow: 0 0 16px #d946ef88; }
+html[data-theme="neonset"] #bg-wallpaper { opacity: .15; }
+
+/* Остальные экраны */
+html[data-theme="copper"] main .glass-card:not(.news-card),
+html[data-theme="copper"] #tab-shop #shop-grid > div,
+html[data-theme="copper"] #tab-shop .rounded-2xl,
+html[data-theme="copper"] .glass-panel,
+html[data-theme="copper"] .modal-card,
+html[data-theme="copper"] .version-menu { border: 6px solid transparent; border-image: url("../themes/copper/mock/profile.png") 16 / 9px stretch; border-radius: 0; }
+html[data-theme="copper"] .skin-card, html[data-theme="copper"] .theme-card, html[data-theme="copper"] .field, html[data-theme="copper"] .btn-primary, html[data-theme="copper"] .btn-ghost, html[data-theme="copper"] .hero-icon-btn, html[data-theme="copper"] .version-picker-button { border-radius: 3px; border-color: rgb(var(--accent-rgb) / .55); }
+html[data-theme="lava"] main .glass-card:not(.news-card),
+html[data-theme="lava"] #tab-shop #shop-grid > div,
+html[data-theme="lava"] #tab-shop .rounded-2xl,
+html[data-theme="lava"] .glass-panel,
+html[data-theme="lava"] .modal-card,
+html[data-theme="lava"] .version-menu { border: 6px solid transparent; border-image: url("../themes/lava/mock/profile.png") 16 / 9px stretch; border-radius: 0; }
+html[data-theme="lava"] .skin-card, html[data-theme="lava"] .theme-card, html[data-theme="lava"] .field, html[data-theme="lava"] .btn-primary, html[data-theme="lava"] .btn-ghost, html[data-theme="lava"] .hero-icon-btn, html[data-theme="lava"] .version-picker-button { border-radius: 3px; border-color: rgb(var(--accent-rgb) / .55); }
+html[data-theme="neonset"] main .glass-card:not(.news-card),
+html[data-theme="neonset"] #tab-shop #shop-grid > div,
+html[data-theme="neonset"] #tab-shop .rounded-2xl,
+html[data-theme="neonset"] .glass-panel,
+html[data-theme="neonset"] .modal-card,
+html[data-theme="neonset"] .version-menu { border: 6px solid transparent; border-image: url("../themes/neonset/mock/profile.png") 16 / 9px stretch; border-radius: 0; }
+html[data-theme="neonset"] .skin-card, html[data-theme="neonset"] .theme-card, html[data-theme="neonset"] .field, html[data-theme="neonset"] .btn-primary, html[data-theme="neonset"] .btn-ghost, html[data-theme="neonset"] .hero-icon-btn, html[data-theme="neonset"] .version-picker-button { border-radius: 3px; border-color: rgb(var(--accent-rgb) / .55); }
+
+
+/* ── Янтарь: паровой цех ── */
+html[data-theme="amber"] { --accent: #f0a62c; --accent-soft: #ffd27a; --accent-rgb: 240 166 44; --accent-soft-rgb: 255 210 122; --accent-gradient: linear-gradient(180deg,#ffd27a,#d98a1c); }
+html[data-theme="amber"] body { background: #16130f; }
+html[data-theme="amber"] body::before { border-image: url("../themes/amber/steam/panel.png") 34 / 14px / 0 stretch; }
+html[data-theme="amber"] #bg-wallpaper, html[data-theme="amber"] .app-backdrop { opacity: .08; }
+html[data-theme="amber"] .glass-rail { background: linear-gradient(180deg,#2b2a28,#1b1a18); border-color: #6b5234; }
+html[data-theme="amber"] .hero-art { filter: sepia(.6) saturate(1.2) brightness(.95); }
+html[data-theme="amber"] .hero { position: relative; border-style: solid; border-color: transparent; border-width: 51px 51px 53px 51px; border-image: url("../themes/amber/steam/hero.png") 51 51 53 51 stretch; border-radius: 0; }
+html[data-theme="amber"] .hero::after { display: none !important; }
+html[data-theme="amber"] .skin-stage { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; }
+html[data-theme="amber"] .skin-stage::after { content: ""; display: block !important; position: absolute; inset: -2px; z-index: 6; pointer-events: none; background: none; transform: none; animation: none; opacity: 1; box-shadow: none; border-style: solid; border-width: 20px; border-image: url("../themes/amber/steam/stage.png") 44 stretch; }
+html[data-theme="amber"] .news-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; }
+html[data-theme="amber"] .news-card::after { content: ""; display: block !important; position: absolute; inset: -2px; z-index: 6; pointer-events: none; background: none; transform: none; animation: none; opacity: 1; box-shadow: none; border-style: solid; border-width: 11px; border-image: url("../themes/amber/steam/news.png") 22 stretch; }
+html[data-theme="amber"] aside:first-child .glass-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; }
+html[data-theme="amber"] aside:first-child .glass-card::after { content: ""; display: block !important; position: absolute; inset: -2px; z-index: 6; pointer-events: none; background: none; transform: none; animation: none; opacity: 1; box-shadow: none; border-style: solid; border-width: 11px; border-image: url("../themes/amber/steam/card.png") 16 stretch; }
+html[data-theme="amber"] .server-card,
+html[data-theme="amber"] .build-card { position: relative; border: 1px solid transparent; border-image: none; border-radius: 0; }
+html[data-theme="amber"] .server-card::after,
+html[data-theme="amber"] .build-card::after { content: ""; display: block !important; position: absolute; inset: -2px; z-index: 6; pointer-events: none; background: none; transform: none; animation: none; opacity: 1; box-shadow: none; border-style: solid; border-width: 8px; border-image: url("../themes/amber/steam/card.png") 16 stretch; }
+html[data-theme="amber"] .nav-btn { border: 8px solid transparent; border-image: url("../themes/amber/steam/nav.png") 11 fill / 8px stretch; border-radius: 0; background: transparent; color: #d8cbb0; box-shadow: none; filter: none; }
+html[data-theme="amber"] .active-nav { border: 9px solid transparent; border-image: url("../themes/amber/steam/active.png") 12 fill / 9px stretch; border-radius: 0; background: transparent; color: #1d1204; box-shadow: none; filter: none; }
+html[data-theme="amber"] .hero .play-button,
+html[data-theme="amber"] #btn-skin-pick,
+html[data-theme="amber"] .btn-primary { border: 11px solid transparent; border-image: url("../themes/amber/steam/gold.png") 18 fill / 11px stretch; border-radius: 0; background: transparent; color: #2a1604; box-shadow: none; filter: none; }
+html[data-theme="amber"] #btn-skin-change,
+html[data-theme="amber"] .skin-poses button,
+html[data-theme="amber"] .hero-icon-btn,
+html[data-theme="amber"] .btn-ghost { border: 8px solid transparent; border-image: url("../themes/amber/steam/brass.png") 16 fill / 8px stretch; border-radius: 0; background: transparent; color: #f3dfb4; box-shadow: none; filter: none; }
+html[data-theme="amber"] .version-picker-button { border: 8px solid transparent; border-image: url("../themes/amber/steam/drop.png") 10 34 10 16 fill / 8px stretch; border-radius: 0; background: transparent; color: #f3dfb4; box-shadow: none; filter: none; }
+html[data-theme="amber"] main .glass-card:not(.news-card),
+html[data-theme="amber"] #tab-shop .rounded-2xl,
+html[data-theme="amber"] .glass-panel,
+html[data-theme="amber"] .modal-card,
+html[data-theme="amber"] .version-menu { border: 12px solid transparent; border-image: url("../themes/amber/steam/panel.png") 34 / 12px stretch; border-radius: 0; }
+html[data-theme="amber"] .hero-title, html[data-theme="amber"] .hero-title span { color: #f5b53f !important; background: none !important; -webkit-text-fill-color: #f5b53f; text-shadow: 0 3px 0 #3a2208; }
+html[data-theme="amber"] .skin-stage { background: radial-gradient(ellipse at 50% 100%, #8a5a1e88, #14110d 62%); }
+html[data-theme="amber"] aside:first-child nav::after { content: ""; display: block; height: 64px; margin-top: 56px; pointer-events: none; background: url("../themes/amber/steam/gauge.png") 18px 0 / 56px no-repeat, url("../themes/amber/steam/valve.png") center 0 / 56px no-repeat, url("../themes/amber/steam/switch.png") calc(100% - 26px) 2px / 32px no-repeat; }
+html[data-theme="amber"] body { border-image: url("../themes/amber/steam/panel.png") 34 / 28px / 0 stretch !important; }
+html[data-theme="amber"] body::before, html[data-theme="amber"] body::after { border-image: none !important; }
+html[data-theme="amber"] .hero, html[data-theme="amber"] .news-card, html[data-theme="amber"] .skin-stage, html[data-theme="amber"] aside:first-child .glass-card, html[data-theme="amber"] .server-card { border-color: transparent !important; background-clip: padding-box !important; background-origin: padding-box; outline: none; }
+html[data-theme="amber"] .hero { background: #14110d !important; box-shadow: none !important; }
+html[data-theme="amber"] #btn-skin-change, html[data-theme="amber"] .skin-poses button, html[data-theme="amber"] #btn-skin-change:hover { color: #f3dfb4 !important; background: transparent !important; }
+html[data-theme="amber"] #btn-skin-pick, html[data-theme="amber"] #btn-skin-pick:hover, html[data-theme="amber"] .hero .play-button { color: #241303 !important; background: transparent !important; filter: saturate(1.5) brightness(1.2); }
+html[data-theme="amber"] .skin-poses button[aria-pressed="true"] { border-image: url("../themes/amber/steam/gold.png") 18 fill / 8px stretch; color: #241303 !important; }
+html[data-theme="amber"] .text-link { color: #ffd27a; }
+html[data-theme="amber"] body .skin-actions button#btn-skin-change, html[data-theme="amber"] body .skin-actions button#btn-skin-change * { color: #f3dfb4 !important; -webkit-text-fill-color: #f3dfb4; }
+html[data-theme="amber"] body .skin-actions button#btn-skin-pick, html[data-theme="amber"] body .skin-actions button#btn-skin-pick * { color: #241303 !important; -webkit-text-fill-color: #241303; }
+html[data-theme="amber"] body .skin-poses button[data-skin-pose] { color: #f3dfb4 !important; -webkit-text-fill-color: #f3dfb4; outline: none; box-shadow: none; }
+html[data-theme="amber"] body .skin-poses button[data-skin-pose][aria-pressed="true"] { color: #241303 !important; -webkit-text-fill-color: #241303; }
+html[data-theme="amber"] body .text-link { color: #ffd27a !important; -webkit-text-fill-color: #ffd27a; }
