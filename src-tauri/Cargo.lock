@@ -1219,7 +1219,7 @@ dependencies = [
 
 [[package]]
 name = "fenixcraft-launcher"
-version = "1.0.34"
+version = "1.0.35"
 dependencies = [
  "base64 0.22.1",
  "fenix-core",
