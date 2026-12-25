@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import urllib.request
 
 LATEST_RELEASE_API = "https://api.github.com/repos/BloodRayT/launcher/releases/latest"
@@ -27,6 +28,8 @@ CRON_SCHEDULE = "0 * * * *"
 USER_AGENT = "FenixCraftSite"
 TIMEOUT_SECONDS = 120
 CHUNK_BYTES = 1024 * 1024
+DOWNLOAD_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 5
 MAX_ASSET_BYTES = 500 * 1024 * 1024
 SAFE_NAME = re.compile(r"^FenixCraft[A-Za-z0-9._-]*$")
 SHA256_DIGEST = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
@@ -71,7 +74,7 @@ def sha256_of(path: str) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: str, sha256: str) -> None:
+def download_once(url: str, dest: str, sha256: str) -> None:
     """Качает во временный файл и подменяет итоговый только после проверки SHA-256."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest), suffix=".part")
     try:
@@ -91,6 +94,19 @@ def download(url: str, dest: str, sha256: str) -> None:
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+def download(url: str, dest: str, sha256: str) -> None:
+    """Повторяет загрузку при обрыве сети: GitHub с сервера иногда недоступен с первого раза."""
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            download_once(url, dest, sha256)
+            return
+        except OSError as error:
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            log(f"Повтор {attempt + 1}/{DOWNLOAD_ATTEMPTS} для {os.path.basename(dest)}: {error}")
+            time.sleep(RETRY_DELAY_SECONDS)
 
 
 def link_latest(directory: str, names: list) -> dict:

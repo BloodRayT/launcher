@@ -72,6 +72,28 @@ def test_file_with_a_wrong_checksum_is_not_published(tmp_path, monkeypatch) -> N
     assert not (tmp_path / "latest.json").exists()
 
 
+def test_network_failure_is_retried(tmp_path, monkeypatch) -> None:
+    calls = {"exe": 0}
+
+    def open_url(url: str):
+        if url == sync_downloads.LATEST_RELEASE_API:
+            return io.BytesIO(json.dumps(release(FILES)).encode())
+        name = url.removeprefix(PREFIX)
+        if name == "FenixCraft_1.0.21_x64-setup.exe":
+            calls["exe"] += 1
+            if calls["exe"] == 1:
+                raise OSError("handshake timed out")
+        return io.BytesIO(FILES[name])
+
+    monkeypatch.setattr(sync_downloads, "open_url", open_url)
+    monkeypatch.setattr(sync_downloads, "RETRY_DELAY_SECONDS", 0)
+
+    assert sync_downloads.sync(str(tmp_path)) == "1.0.21"
+
+    assert calls["exe"] == 2
+    assert (tmp_path / "FenixCraft_latest_x64-setup.exe").read_bytes() == b"exe"
+
+
 def test_assets_without_checksum_or_from_elsewhere_are_ignored() -> None:
     body = {"assets": [
         {"name": "FenixCraft_a.exe", "browser_download_url": PREFIX + "FenixCraft_a.exe"},

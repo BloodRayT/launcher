@@ -36,8 +36,8 @@ detect_web_server() {
 install_backend() {
   log "Установка Docker"
   apt-get update -q
-  apt-get install -y -q docker.io docker-compose-v2 git curl
-  systemctl enable --now docker
+  apt-get install -y -q docker.io docker-compose-v2 git curl cron
+  systemctl enable --now docker cron
 
   log "Код бекенда в ${INSTALL_DIR}"
   if [ -d "${INSTALL_DIR}/.git" ]; then
@@ -157,6 +157,11 @@ main() {
   if ufw status 2>/dev/null | grep -q "Status: active"; then
     ufw allow 80/tcp
   fi
+
+  log "Автообновление сборок на сайте"
+  python3 "${INSTALL_DIR}/backend/deploy/sync_downloads.py" \
+    --dir "${WEB_ROOT}/download" --install-cron \
+    || printf '\nЗеркало сборок обновится из cron в ближайший час\n'
 
   log "Проверка через ${web_server}"
   curl -fsS -H "Host: fenixcraft.ru" "http://127.0.0.1${HEALTH_PATH}" \
