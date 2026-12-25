@@ -104,11 +104,11 @@ export function invoke(command, args) {
 
 export const byId = (id) => document.getElementById(id);
 
-const WINDOW_SIZE = Object.freeze({ width: 1280, height: 800 });
+const WINDOW_SIZE = Object.freeze({ width: 1344, height: 756 });
 
 /**
- * Только для предпросмотра в браузере: лаунчер 1280×800 целиком уменьшается под окно, а не обрезается.
- * В приложении окно и так ровно 1280×800, поэтому там ничего не меняется.
+ * Только для предпросмотра в браузере: лаунчер 1344×756 целиком уменьшается под окно, а не обрезается.
+ * В приложении окно и так ровно 1344×756, поэтому там ничего не меняется.
  */
 export function fitPreview() {
   if (tauriCore) return;

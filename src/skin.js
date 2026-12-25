@@ -46,13 +46,26 @@ export function createSkinStage({ canvas, fallback }) {
     return null;
   }
   viewer.fov = 38;
-  viewer.zoom = 0.7;
-  viewer.autoRotate = true;
+  window.__viewer = viewer; // отладочный хук: состояние сцены для проб/тестов
+  let motion = true;
+  // В теме «Янтарь» сцена персонажа — «кабинет» stage.png (300 px): модель вписана целиком
+  // с именем над головой и не вращается автоматически (персонаж стоит анфас, как в макете).
+  const fitZoom = () => {
+    const amber = document.documentElement.dataset.theme === 'amber';
+    viewer.zoom = amber ? 0.74 : 0.7;
+    viewer.autoRotate = !amber && motion;
+    // REF: персонаж стоит на ~14 px ниже относительно фона stage — смещение камеры
+    // и цели вместе (без наклона), иначе персонаж «висит» выше подиума.
+    const y = amber ? 3.1 : 0;
+    viewer.camera.position.setY(y);
+    if (viewer.controls.target) viewer.controls.target.setY(y);
+  };
+  fitZoom();
+  new MutationObserver(fitZoom).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   viewer.autoRotateSpeed = 0.55;
   viewer.controls.enableZoom = false;
   viewer.controls.enablePan = false;
   viewer.animation = POSES.idle(lib);
-  let motion = true;
 
   new ResizeObserver(() => viewer.setSize(stage.clientWidth, stage.clientHeight)).observe(stage);
   // Свёрнутое окно не должно тратить видеокарту на анимацию.
@@ -72,7 +85,7 @@ export function createSkinStage({ canvas, fallback }) {
     /** Без анимаций персонаж стоит на месте, но его по-прежнему можно вращать мышью. */
     setMotion(on) {
       motion = on;
-      viewer.autoRotate = on;
+      viewer.autoRotate = on && document.documentElement.dataset.theme !== 'amber';
       if (viewer.animation) viewer.animation.paused = !on;
     },
     setPose(name) {
@@ -80,7 +93,59 @@ export function createSkinStage({ canvas, fallback }) {
       viewer.animation.paused = !motion;
     },
     setName(name) {
-      viewer.nameTag = name || null;
+      if (!name) {
+        viewer.nameTag = null;
+        return;
+      }
+      // Серифный шрифт и LINEAR-фильтр: имя на макете — гладкий жирный сериф без «ступенек».
+      // paint() бандла каждый раз создаёт НОВУЮ текстуру с NEAREST-фильтрами — фильтруем обёрткой прототипа.
+      const NTO = lib.NameTagObject;
+      if (!NTO.prototype.__smoothPainted) {
+        const origPaint = NTO.prototype.paint;
+        NTO.prototype.paint = function (...paintArgs) {
+          origPaint.apply(this, paintArgs);
+          const map = this.textMaterial && this.textMaterial.map;
+          if (!map) return;
+          map.magFilter = 1004; // THREE.LinearFilter
+          map.minFilter = 1008; // THREE.LinearMipmapLinearFilter
+          map.generateMipmaps = true;
+          map.needsUpdate = true;
+        };
+        NTO.prototype.__smoothPainted = true;
+      }
+      const tag = new NTO(name, {
+        font: 'bold 48px "Times New Roman", Times, serif',
+        backgroundStyle: 'rgba(0,0,0,0)',
+        textStyle: '#e9d8ba',
+      });
+      // На макете имя — гладкий DOM-сериф: WebGL-текстура при минификации даёт «ступеньки»,
+      // поэтому в amber показываем текстовый оверлей, а WebGL-тег прячем.
+      let ov = document.getElementById('stage-name-overlay');
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'stage-name-overlay';
+        ov.style.position = 'fixed';
+        ov.style.left = '1102px';
+        ov.style.top = '318px';
+        document.body.appendChild(ov);
+      }
+      ov.textContent = name;
+      const applyNametagTheme = () => {
+        const amber = document.documentElement.getAttribute('data-theme') === 'amber';
+        // observer может держать замыкание на устаревшем tag — берём текущий viewer.nameTag
+        const nt = viewer.nameTag;
+        if (nt) nt.visible = !amber;
+        ov.style.display = amber ? 'block' : 'none';
+      };
+      applyNametagTheme();
+      if (!document.documentElement.__nametagObs) {
+        document.documentElement.__nametagObs = true;
+        new MutationObserver(applyNametagTheme).observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        });
+      }
+      viewer.nameTag = tag;
     },
   };
 }

@@ -1,8 +1,8 @@
 /** Движок кастомных тем: нормализация описания, геометрия и отрисовка слоёв. */
 import { safeImageUrl, safeLinkUrl } from './utils.js';
 
-export const WINDOW_WIDTH = 1280;
-export const WINDOW_HEIGHT = 800;
+export const WINDOW_WIDTH = 1344;
+export const WINDOW_HEIGHT = 756;
 export const BASE_THEMES = ['emerald', 'neonset', 'copper', 'lava', 'amber'];
 /** Оригинальную изумрудную тему редактор не трогает: переделывать можно только эти четыре. */
 export const EDITABLE_BASES = ['neonset', 'copper', 'lava', 'amber'];

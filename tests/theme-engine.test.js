@@ -103,11 +103,11 @@ test('button action values are validated', () => {
 test('elementBox anchors and offsets resolve as expected', () => {
   const el = (anchor, x = 0, y = 0) => ({ anchor, x, y, width: 200, height: 100 });
   assert.deepEqual(elementBox(el('top-left', 10, 20)), { left: 10, top: 20, width: 200, height: 100 });
-  assert.deepEqual(elementBox(el('center', 0, 0)), { left: 540, top: 350, width: 200, height: 100 });
-  assert.deepEqual(elementBox(el('center', 10, -10)), { left: 550, top: 340, width: 200, height: 100 });
-  assert.deepEqual(elementBox(el('bottom-right', 0, 0)), { left: 1080, top: 700, width: 200, height: 100 });
-  assert.deepEqual(elementBox(el('bottom-right', 5, 5)), { left: 1085, top: 705, width: 200, height: 100 });
-  assert.deepEqual(elementBox(el('top-right', 0, 0)), { left: 1080, top: 0, width: 200, height: 100 });
+  assert.deepEqual(elementBox(el('center', 0, 0)), { left: 572, top: 328, width: 200, height: 100 });
+  assert.deepEqual(elementBox(el('center', 10, -10)), { left: 582, top: 318, width: 200, height: 100 });
+  assert.deepEqual(elementBox(el('bottom-right', 0, 0)), { left: 1144, top: 656, width: 200, height: 100 });
+  assert.deepEqual(elementBox(el('bottom-right', 5, 5)), { left: 1149, top: 661, width: 200, height: 100 });
+  assert.deepEqual(elementBox(el('top-right', 0, 0)), { left: 1144, top: 0, width: 200, height: 100 });
   assert.equal(ANCHORS.length, 9);
 });
 

@@ -163,7 +163,7 @@ launcher/
 │   │       └── lib.rs          # Карта модулей крейта
 │   ├── installer/installer.nsi
 │   ├── Cargo.toml          # Версия пакета (третья копия версии, см. check-versions)
-│   └── tauri.conf.json     # Версия, окно 1280×800 без рамок, CSP
+│   └── tauri.conf.json     # Версия, окно 1344×756 без рамок, CSP
 ├── tests/                  # JS-тесты интерфейса (node --test)
 ├── package.json            # Версия (первая копия), скрипты сборки
 ├── RELEASE_NOTES.md        # Записи по версиям; верхний заголовок обязан совпадать с версией

@@ -68,6 +68,8 @@ function switchTab(tabId) {
   document.querySelectorAll('.nav-btn[data-tab]').forEach((button) => {
     button.classList.toggle('active-nav', button.dataset.tab === tabId);
   });
+  const main = document.querySelector('#app-shell > main');
+  if (main) main.scrollTop = 0;
 }
 
 // --- Сборки и баннер ---

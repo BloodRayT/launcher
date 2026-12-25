@@ -85,8 +85,23 @@ fn resolve_file_url(base: &str, raw: &str) -> Result<String, LauncherError> {
     }
 }
 
+/// Конфигурация меню (FancyMenu, Drippy Loading Screen, ToadLib) управляется с бекенда:
+/// её нужно обновлять у клиента, даже если файл уже существует, чтобы меню было одинаковым у всех.
+const MANAGED_CONFIG_PREFIXES: [&str; 2] = ["config/fancymenu/", "config/drippyloadingscreen/"];
+const MANAGED_CONFIG_FILES: [&str; 1] = ["config/toadlib_config.txt"];
+
+fn is_backend_managed_config(path: &str) -> bool {
+    MANAGED_CONFIG_PREFIXES
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+        || MANAGED_CONFIG_FILES.contains(&path)
+}
+
 /// Настройки игрока не перезаписываются, если они уже существуют.
 fn is_player_owned(path: &str) -> bool {
+    if is_backend_managed_config(path) {
+        return false;
+    }
     path.starts_with("config/") || path == "options.txt"
 }
 
@@ -348,6 +363,37 @@ mod tests {
                 dir.path().join("mods/a.jar")
             ]
         );
+    }
+
+    #[test]
+    fn existing_menu_configs_are_synced_from_backend() {
+        let dir = tempfile::tempdir().unwrap();
+        let managed = [
+            "config/fancymenu/customization/fenixcraft_title.txt",
+            "config/fancymenu/options.txt",
+            "config/drippyloadingscreen/options.txt",
+            "config/toadlib_config.txt",
+        ];
+        for path in managed {
+            let dest = dir.path().join(path);
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::write(&dest, "old").unwrap();
+        }
+        std::fs::create_dir_all(dir.path().join("config/other")).unwrap();
+        std::fs::write(dir.path().join("config/other/settings.toml"), "mine").unwrap();
+        let m = manifest(
+            managed
+                .iter()
+                .map(|path| file(path))
+                .chain(std::iter::once(file("config/other/settings.toml")))
+                .collect(),
+        );
+
+        let items = plan_downloads(&m, dir.path(), "https://b.test").unwrap();
+
+        let names: Vec<_> = items.iter().map(|item| item.dest.clone()).collect();
+        let expected: Vec<_> = managed.iter().map(|path| dir.path().join(path)).collect();
+        assert_eq!(names, expected);
     }
 
     #[test]
