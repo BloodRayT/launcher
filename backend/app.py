@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -9,6 +10,7 @@ import json
 import hashlib
 from urllib.parse import quote
 
+import admin_panel
 import feeds
 import security
 import skins
@@ -20,6 +22,8 @@ import updates
 async def lifespan(_: FastAPI):
     # Сервер сам держит копию установщика последнего релиза для игроков, у которых не открывается GitHub.
     updates.start_sync()
+    # SQLite админ-панели и экономики (data/admin.db — записываемый том контейнера).
+    admin_panel.init_db()
     yield
 
 
@@ -54,6 +58,11 @@ security.harden(app)
 
 STORAGE_DIR = os.path.join(os.path.dirname(__file__), "storage")
 SERVERS_FILE = os.path.join(os.path.dirname(__file__), "servers.json")
+# Картинки каталога косметики (аватарки/фоны/рамки) лежат в data/cosmetics —
+# записываемый том контейнера; раздаём их как статику по API.
+COSMETICS_DIR = admin_panel.COSMETICS_DIR
+os.makedirs(COSMETICS_DIR, exist_ok=True)
+ADMIN_UI_DIR = os.path.join(os.path.dirname(__file__), "admin_ui")
 PROFILE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$")
 # Хеш файла пересчитывается только после его изменения: путь -> (mtime_ns, размер, sha256).
 HASH_CACHE: dict = {}
@@ -62,10 +71,15 @@ os.makedirs(STORAGE_DIR, exist_ok=True)
 # Манифест отдаёт ссылки относительно адреса бекенда: лаунчер скачивает файлы тем же способом, что и манифест.
 app.mount("/api/launcher/files", StaticFiles(directory=STORAGE_DIR), name="launcher-files")
 app.mount("/files", StaticFiles(directory=STORAGE_DIR), name="files")
+app.mount("/api/launcher/cosmetics", StaticFiles(directory=COSMETICS_DIR), name="cosmetics")
 app.include_router(skins.router)
 app.include_router(theme_editor.router)
 app.include_router(theme_editor.public_router)
 app.include_router(updates.router)
+app.include_router(admin_panel.panel_router)
+app.include_router(admin_panel.router)
+app.include_router(admin_panel.economy_router)
+app.include_router(admin_panel.public_router)
 
 def sha256_of_file(filepath: str) -> str:
     h = hashlib.sha256()
@@ -147,3 +161,13 @@ def get_launcher_version():
         "version": "1.0",
         "url": "https://github.com/BloodRayT/launcher/releases/latest"
     }
+
+
+@app.get("/api/launcher/panel", include_in_schema=False)
+@app.get("/api/launcher/panel/ui", include_in_schema=False)
+def admin_panel_ui():
+    """Веб-версия админ-панели (одна страница): вход по паролю и 2FA, управление игроками."""
+    index = os.path.join(ADMIN_UI_DIR, "index.html")
+    if not os.path.isfile(index):
+        raise HTTPException(status_code=404, detail="Веб-панель не найдена на сервере.")
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

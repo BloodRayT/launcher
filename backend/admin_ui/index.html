@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FenixCraft — админ-панель</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+<style>
+/* Палитра лаунчера FenixCraft v2 (coal + ember + sand). */
+:root {
+  --coal-950: #16120e; --coal-900: #1d1813; --coal-800: #241d17;
+  --coal-700: #2e261e; --coal-600: #3a3128; --coal-500: #4a3f34;
+  --ember-200: #ffd2a6; --ember-300: #ffb066; --ember-400: #ff8a1e;
+  --ember-500: #f4590a; --ember-600: #d9480a;
+  --sand-50: #f5f0ea; --sand-100: #e7dfd5; --sand-200: #d8cfc3;
+  --sand-300: #c9bfb2; --sand-400: #b8afa3; --sand-500: #a89f94;
+  --online: #4ade80; --warning: #facc15; --offline: #f87171;
+  --glass-bg: rgb(29 24 19 / 0.58); --glass-border: rgb(255 255 255 / 0.09);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(1200px 600px at 80% -10%, rgb(244 89 10 / 0.08), transparent 60%), var(--coal-950);
+  color: var(--sand-50);
+  font: 14px/1.45 "Segoe UI", "Noto Sans", system-ui, sans-serif;
+}
+h1, h2, h3 { font-family: Montserrat, "Segoe UI", system-ui, sans-serif; margin: 0 0 10px; }
+a { color: var(--ember-300); }
+button, input, select, textarea {
+  font: inherit; color: var(--sand-50);
+  background: var(--coal-800); border: 1px solid var(--coal-600);
+  border-radius: 8px; padding: 8px 12px; outline: none;
+}
+button { cursor: pointer; transition: filter .15s, transform .05s; }
+button:hover { filter: brightness(1.15); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .5; cursor: default; }
+input:focus, select:focus, textarea:focus { border-color: var(--ember-500); }
+textarea { resize: vertical; min-height: 70px; }
+.btn-primary {
+  background: linear-gradient(180deg, var(--ember-400), var(--ember-600));
+  border-color: var(--ember-600); color: #1a0d02; font-weight: 600;
+  box-shadow: 0 0 14px rgb(244 89 10 / .35), 0 3px 0 #a83a04;
+}
+.btn-danger { background: #7f1d1d; border-color: #991b1b; }
+.btn-ghost { background: transparent; border-color: var(--coal-600); color: var(--sand-300); }
+.btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+.glass {
+  background: var(--glass-bg); border: 1px solid var(--glass-border);
+  border-radius: 14px; backdrop-filter: blur(10px);
+}
+.muted { color: var(--sand-500); }
+.small { font-size: 12px; }
+.mono { font-family: Consolas, monospace; font-size: 12px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--coal-700); vertical-align: middle; }
+th { color: var(--sand-400); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+tr:hover td { background: rgb(255 255 255 / 0.03); }
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; border: 1px solid var(--coal-600);
+  background: var(--coal-700); color: var(--sand-200);
+}
+.badge.ban { background: #7f1d1d; border-color: #b91c1c; color: #fecaca; }
+.badge.ok { background: #14532d; border-color: #16a34a; color: #bbf7d0; }
+.badge.ember { background: var(--ember-600); border-color: var(--ember-400); color: #1a0d02; }
+.badge.rare { background: #0c4a6e; border-color: #0284c7; color: #bae6fd; }
+.badge.epic { background: #581c87; border-color: #9333ea; color: #e9d5ff; }
+.badge.legendary { background: #78350f; border-color: #d97706; color: #fde68a; }
+
+/* ---------- Экран входа ---------- */
+#loginView {
+  min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.login-card { width: 380px; padding: 34px 30px; text-align: center; }
+.login-card .logo { font-size: 40px; }
+.login-card h1 { font-size: 20px; margin: 8px 0 2px; }
+.login-card p { margin: 0 0 20px; }
+.login-card input { width: 100%; margin-bottom: 12px; text-align: center; }
+.login-card .btn-primary { width: 100%; padding: 11px; }
+#loginError { color: var(--offline); min-height: 18px; margin: 6px 0 0; font-size: 13px; }
+#codeRow { display: none; }
+
+/* ---------- Каркас ---------- */
+#appView { display: none; min-height: 100%; }
+#appView.on { display: flex; }
+nav.side {
+  width: 216px; flex: 0 0 216px; padding: 18px 12px;
+  background: var(--coal-900); border-right: 1px solid var(--coal-700);
+  display: flex; flex-direction: column; gap: 4px;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+}
+nav.side .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px; }
+nav.side .brand b { font-family: Montserrat, sans-serif; font-size: 15px; }
+nav.side button.tab {
+  text-align: left; background: transparent; border: 1px solid transparent;
+  color: var(--sand-300); padding: 9px 12px; border-radius: 9px; width: 100%;
+}
+nav.side button.tab:hover { background: var(--coal-800); }
+nav.side button.tab.on {
+  background: linear-gradient(90deg, rgb(244 89 10 / .18), transparent);
+  border-color: rgb(244 89 10 / .35); color: var(--ember-200); font-weight: 600;
+}
+nav.side .spacer { flex: 1; }
+main.content { flex: 1; padding: 26px 30px; max-width: 1280px; min-width: 0; }
+.topline { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+.topline h2 { margin: 0; font-size: 20px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.card { padding: 14px 16px; }
+.card .v { font-size: 26px; font-weight: 700; font-family: Montserrat, sans-serif; }
+.card .k { color: var(--sand-500); font-size: 12px; margin-top: 2px; }
+.panel { padding: 16px 18px; margin-bottom: 16px; }
+.panel h3 { font-size: 15px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sand-400); }
+.form-grid input, .form-grid select, .form-grid textarea { width: 100%; }
+.wide { grid-column: 1 / -1; }
+
+/* ---------- Модальные окна ---------- */
+.modal-back {
+  position: fixed; inset: 0; background: rgb(0 0 0 / .6); backdrop-filter: blur(3px);
+  display: none; align-items: flex-start; justify-content: center; z-index: 50; padding: 40px 16px; overflow-y: auto;
+}
+.modal-back.on { display: flex; }
+.modal {
+  width: 720px; max-width: 100%; padding: 22px 24px;
+  background: var(--coal-900); border: 1px solid var(--coal-600); border-radius: 16px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / .6);
+}
+.modal h3 { margin-bottom: 14px; }
+.modal .close-x { float: right; }
+
+/* ---------- Тосты ---------- */
+#toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 99; }
+.toast {
+  padding: 10px 16px; border-radius: 10px; max-width: 380px;
+  background: var(--coal-800); border: 1px solid var(--coal-600);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .5); animation: slidein .2s ease;
+}
+.toast.ok { border-color: #16a34a; }
+.toast.err { border-color: #b91c1c; }
+@keyframes slidein { from { opacity: 0; transform: translateX(20px); } }
+
+/* ---------- Косметика ---------- */
+.cos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.cos-card { padding: 10px; text-align: center; }
+.cos-card .thumb {
+  width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px;
+  background: var(--coal-700); border: 1px solid var(--coal-600);
+}
+.cos-card .thumb.missing { display: flex; align-items: center; justify-content: center; color: var(--sand-500); font-size: 30px; }
+.cos-card .t { margin: 8px 0 2px; font-weight: 600; }
+.prize-row { display: grid; grid-template-columns: 110px 1fr 90px 1fr 34px; gap: 6px; margin-bottom: 6px; align-items: center; }
+.case-block { border: 1px dashed var(--coal-600); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.fb-card { border-bottom: 1px solid var(--coal-700); padding: 10px 0; }
+.fb-card:last-child { border-bottom: 0; }
+@media (max-width: 860px) {
+  #appView.on { flex-direction: column; }
+  nav.side { width: 100%; height: auto; position: static; flex-direction: row; flex-wrap: wrap; }
+  nav.side .brand, nav.side .spacer { display: none; }
+  nav.side button.tab { width: auto; }
+  main.content { padding: 16px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ======================= ВХОД ======================= -->
+<div id="loginView">
+  <form class="login-card glass" id="loginForm" autocomplete="off">
+    <div class="logo">🔥</div>
+    <h1>FenixCraft</h1>
+    <p class="muted small">Админ-панель — только для разработчика и команды</p>
+    <input type="password" id="loginPassword" placeholder="Пароль" required>
+    <div id="codeRow">
+      <input type="text" id="loginCode" inputmode="numeric" maxlength="6"
+             placeholder="Код из приложения-аутентификатора (6 цифр)">
+    </div>
+    <button type="submit" class="btn-primary" id="loginBtn">Войти</button>
+    <div id="loginError"></div>
+  </form>
+</div>
+
+<!-- ======================= ПРИЛОЖЕНИЕ ======================= -->
+<div id="appView">
+  <nav class="side">
+    <div class="brand"><span style="font-size:24px">🔥</span><b>FenixCraft<br><span class="muted small">админка</span></b></div>
+    <button class="tab on" data-tab="overview">📊 Обзор</button>
+    <button class="tab" data-tab="players">👥 Игроки</button>
+    <button class="tab" data-tab="roles">🎖 Роли</button>
+    <button class="tab" data-tab="coins">🪙 Монеты</button>
+    <button class="tab" data-tab="promo">🏷 Промокоды</button>
+    <button class="tab" data-tab="cases">🎁 Кейсы</button>
+    <button class="tab" data-tab="cosmetics">🖼 Косметика</button>
+    <button class="tab" data-tab="news">📰 Новости</button>
+    <button class="tab" data-tab="feedback">✉ Обращения</button>
+    <div class="spacer"></div>
+    <button class="tab" id="btn2fa">🔐 2FA</button>
+    <button class="tab" id="btnLogout">🚪 Выйти</button>
+  </nav>
+  <main class="content">
+    <div class="topline">
+      <h2 id="tabTitle">Обзор</h2>
+      <div class="grow"></div>
+      <span class="muted small" id="whoami"></span>
+      <button class="btn-sm btn-ghost" id="btnRefresh">↻ Обновить</button>
+    </div>
+    <div id="tabBody">Загрузка…</div>
+  </main>
+</div>
+
+<!-- Модальные окна и тосты -->
+<div class="modal-back" id="modalBack"><div class="modal" id="modalBox"></div></div>
+<div id="toasts"></div>
+
+<script>
+"use strict";
+/* =============================================================================
+ * Админ-панель FenixCraft (веб). Один файл, без внешних зависимостей.
+ * Все запросы — относительные пути /api/launcher/…, поэтому панель работает
+ * и по IP, и по домену. Токен — Bearer (тот же, что у лаунчера v2).
+ * ===================================================================== */
+
+const API = "/api/launcher";
+const TOKEN_KEY = "fc_admin_token";
+const state = { token: "", tab: "overview", playersQuery: "", playersOffset: 0 };
+
+/* ------------------------------ Утилиты ------------------------------ */
+
+const $ = (sel) => document.querySelector(sel);
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+function toast(text, kind = "ok") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = text;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function fmtTime(ts) {
+  if (!ts) return "—";
+  return new Date(ts * 1000).toLocaleString("ru-RU", {
+    day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function fmtHours(h) {
+  if (!h) return "бессрочно";
+  if (h % 24 === 0) return h / 24 + " дн.";
+  if (h % 60 === 0) return h / 60 + " ч.";
+  return h + " ч.";
+}
+
+/* Запрос к API: Bearer-токен, разбор {detail} об ошибок, 401 → на вход. */
+async function api(path, { method = "GET", body, raw = false } = {}) {
+  const headers = { "x-admin-token": state.token };
+  if (body !== undefined && !raw) headers["content-type"] = "application/json";
+  const res = await fetch(API + path, {
+    method,
+    headers,
+    body: body !== undefined && !raw ? JSON.stringify(body) : body,
+  });
+  if (res.status === 401) { logout(); throw new Error("Сессия истекла — войдите заново."); }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = new Error((data && data.detail) || ("Ошибка " + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function openModal(html) {
+  $("#modalBox").innerHTML = html;
+  $("#modalBack").classList.add("on");
+}
+function closeModal() { $("#modalBack").classList.remove("on"); }
+$("#modalBack").addEventListener("click", (e) => { if (e.target === $("#modalBack")) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+/* ------------------------------ Вход / выход ------------------------------ */
+
+function saveToken(token, expiresAt) {
+  state.token = token;
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiresAt }));
+}
+
+function loadToken() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOKEN_KEY) || "null");
+    if (saved && saved.token && (!saved.expiresAt || saved.expiresAt > Date.now())) {
+      state.token = saved.token;
+      return true;
+    }
+  } catch { /* повреждённый токен — игнорируем */ }
+  return false;
+}
+
+function logout() {
+  state.token = "";
+  localStorage.removeItem(TOKEN_KEY);
+  $("#appView").classList.remove("on");
+  $("#loginView").style.display = "flex";
+  $("#codeRow").style.display = "none";
+  $("#loginCode").value = "";
+}
+
+$("#loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#loginBtn");
+  btn.disabled = true;
+  $("#loginError").textContent = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOKEN_KEY) || "null");
+    const res = await fetch(API + "/panel/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        password: $("#loginPassword").value,
+        code: $("#loginCode").value.trim(),
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 403 && !$("#loginCode").value.trim()) {
+      // Сервер требует 2FA-код — показываем поле и просим ввести.
+      $("#codeRow").style.display = "block";
+      $("#loginCode").focus();
+      throw new Error((data && data.detail) || "Введите код 2FA.");
+    }
+    if (!res.ok) throw new Error((data && data.detail) || "Не удалось войти.");
+    saveToken(data.token, data.expiresAt);
+    enterApp();
+  } catch (err) {
+    $("#loginError").textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#btnLogout").addEventListener("click", logout);
+
+async function enterApp() {
+  $("#loginView").style.display = "none";
+  $("#appView").classList.add("on");
+  $("#loginPassword").value = "";
+  $("#loginError").textContent = "";
+  try {
+    const st = await api("/panel/2fa/status");
+    $("#whoami").textContent = st.enabled ? "2FA включена 🔐" : "2FA выключена";
+  } catch { /* не критично */ }
+  switchTab(state.tab);
+}
+
+/* ------------------------------ Вкладки ------------------------------ */
+
+const TABS = {
+  overview: { title: "Обзор", render: renderOverview },
+  players: { title: "Игроки", render: renderPlayers },
+  roles: { title: "Роли", render: renderRoles },
+  coins: { title: "Монеты и транзакции", render: renderCoins },
+  promo: { title: "Промокоды", render: renderPromo },
+  cases: { title: "Кейсы", render: renderCases },
+  cosmetics: { title: "Косметика", render: renderCosmetics },
+  news: { title: "Новости и объявления", render: renderNews },
+  feedback: { title: "Обращения игроков", render: renderFeedback },
+};
+
+function switchTab(name) {
+  state.tab = name;
+  document.querySelectorAll("nav.side button.tab[data-tab]").forEach((b) =>
+    b.classList.toggle("on", b.dataset.tab === name));
+  $("#tabTitle").textContent = TABS[name].title;
+  TABS[name].render().catch((err) => { $("#tabBody").innerHTML = errPanel(err); });
+}
+
+function errPanel(err) {
+  return `<div class="panel"><h3>Ошибка</h3><p class="muted">${esc(err.message)}</p>
+    <button class="btn-sm btn-ghost" onclick="switchTab(state.tab)">Повторить</button></div>`;
+}
+
+document.querySelectorAll("nav.side button.tab[data-tab]").forEach((b) =>
+  b.addEventListener("click", () => switchTab(b.dataset.tab)));
+$("#btnRefresh").addEventListener("click", () => switchTab(state.tab));
+
+/* ------------------------------ Обзор ------------------------------ */
+
+async function renderOverview() {
+  const [s, online] = await Promise.all([
+    api("/panel/stats"),
+    api("/admin/online").catch(() => ({ players: [] })),
+  ]);
+  const cards = [
+    ["Игроков всего", s.players], ["Сейчас онлайн", s.online],
+    ["Новых сегодня", s.newToday], ["Заблокировано", s.banned],
+    ["DAU / WAU / MAU", `${s.dau} / ${s.wau} / ${s.mau}`],
+    ["Монет у игроков", s.coinsTotal],
+    ["Транзакций сегодня", s.transactionsToday],
+    ["Начислено сегодня", s.coinsToday],
+    ["Обращений открыто", s.feedbackOpen],
+  ];
+  const versions = (s.versions || []).map((v) =>
+    `<tr><td class="mono">${esc(v.version || "?")}</td><td>${v.count}</td></tr>`).join("")
+    || `<tr><td colspan="2" class="muted">Пока нет данных о версиях</td></tr>`;
+  const onlineRows = (online.players || []).slice(0, 30).map((p) =>
+    `<tr><td><b>${esc(p.name)}</b></td>
+      <td><span class="badge">${p.account === "offline" ? "пиратка" : "Ely.by"}</span></td>
+      <td class="mono">${esc(p.version || "—")}</td>
+      <td class="muted">${fmtTime(p.lastSeen)}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="muted">Никого нет</td></tr>`;
+
+  $("#tabBody").innerHTML = `
+    <div class="cards">${cards.map(([k, v]) =>
+      `<div class="card glass"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("")}
+    </div>
+    <div class="panel glass">
+      <h3>🟢 Онлайн (последние 10 минут)</h3>
+      <table><tr><th>Ник</th><th>Аккаунт</th><th>Лаунчер</th><th>Был(а)</th></tr>${onlineRows}</table>
+    </div>
+    <div class="panel glass">
+      <h3>Версии лаунчера</h3>
+      <table><tr><th>Версия</th><th>Игроков</th></tr>${versions}</table>
+      <p class="muted small">Данные сгенерированы: ${fmtTime(s.generatedAt)}</p>
+    </div>`;
+}
+
+/* ------------------------------ Игроки ------------------------------ */
+
+async function renderPlayers() {
+  const q = state.playersQuery;
+  const data = await api(`/panel/players?q=${encodeURIComponent(q)}&limit=50&offset=${state.playersOffset}`);
+  const rows = data.players.map((p) => {
+    const banned = p.banned ? `<span class="badge ban">бан</span>` : "";
+    const roles = (p.roles || []).map((r) => `<span class="badge ember">${esc(r)}</span>`).join(" ");
+    return `<tr>
+      <td><b>${esc(p.username || "?")}</b> ${banned}</td>
+      <td><span class="badge">${p.account === "offline" ? "пиратка" : "Ely.by"}</span></td>
+      <td>${p.coins} 🪙</td>
+      <td>${roles || "<span class='muted'>—</span>"}</td>
+      <td class="mono">${esc(p.launcher_version || "—")}</td>
+      <td class="muted small">${fmtTime(p.last_seen)}</td>
+      <td><button class="btn-sm btn-ghost" onclick="openPlayer('${esc(p.ely_id)}')">Карточка</button></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">Никого не нашлось</td></tr>`;
+
+  const pages = Math.ceil(data.total / 50);
+  const page = Math.floor(state.playersOffset / 50) + 1;
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <form class="row" onsubmit="event.preventDefault(); state.playersQuery=$('#pq').value; state.playersOffset=0; switchTab('players');">
+        <input id="pq" class="grow" placeholder="Поиск по нику или ely_id…" value="${esc(q)}">
+        <button class="btn-primary">Найти</button>
+        <span class="muted small">Всего: ${data.total}${pages > 1 ? ` · стр. ${page}/${pages}` : ""}</span>
+        ${pages > 1 ? `<span class="row">
+          <button type="button" class="btn-sm btn-ghost" ${state.playersOffset ? "" : "disabled"}
+            onclick="state.playersOffset=Math.max(0,state.playersOffset-50);switchTab('players')">←</button>
+          <button type="button" class="btn-sm btn-ghost" ${state.playersOffset + 50 < data.total ? "" : "disabled"}
+            onclick="state.playersOffset+=50;switchTab('players')">→</button></span>` : ""}
+      </form>
+    </div>
+    <div class="panel glass">
+      <table>
+        <tr><th>Игрок</th><th>Аккаунт</th><th>Монеты</th><th>Роли</th><th>Лаунчер</th><th>Был(а)</th><th></th></tr>
+        ${rows}
+      </table>
+    </div>`;
+}
+
+/* Карточка игрока: инфо + действия (монеты, подарок, бан, роли) + история. */
+async function openPlayer(elyId) {
+  openModal("<p class='muted'>Загрузка…</p>");
+  let data;
+  try { data = await api(`/panel/players/${encodeURIComponent(elyId)}`); }
+  catch (err) { openModal(`<h3>Ошибка</h3><p>${esc(err.message)}</p>`); return; }
+  const p = data.player;
+  const banInfo = p.banned
+    ? `<span class="badge ban">заблокирован</span> ${esc(p.ban_reason || "")} ${p.ban_expires ? "(до " + fmtTime(p.ban_expires) + ")" : "(срок не ограничен)"}`
+    : `<span class="badge ok">активен</span>`;
+  const tx = data.transactions.map((t) =>
+    `<tr><td class="muted small">${fmtTime(t.created)}</td><td>${esc(t.kind)}</td>
+      <td>${t.amount > 0 ? "+" : ""}${t.amount}</td><td>${esc(t.reason)}</td>
+      <td class="muted">${esc(t.actor || "—")}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="muted">Пусто</td></tr>`;
+  const inv = data.inventory.map((i) =>
+    `<span class="badge" style="margin:2px">${esc(i.itemKey)} ×${i.qty}</span>`).join(" ")
+    || `<span class="muted">инвентарь пуст</span>`;
+  const roleChecks = ["helper", "builder", "modder", "tester", "creator", "admin"].map((r) =>
+    `<label class="row small" style="gap:4px"><input type="checkbox" class="roleCk" value="${r}"
+      ${(p.roles || []).includes(r) ? "checked" : ""} style="width:auto"> ${r}</label>`).join("");
+
+  openModal(`
+    <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
+    <h3>${esc(p.username || "?")} <span class="muted small mono">${esc(p.ely_id)}</span></h3>
+    <p>${banInfo} · <span class="badge">${p.account === "offline" ? "пиратка" : "Ely.by"}</span>
+       · ${p.coins} 🪙</p>
+    <p class="muted small">Лаунчер: ${esc(p.launcher_version || "—")} · ID:
+      <span class="mono">${esc(p.launcher_id || "—")}</span> · IP: ${esc(p.last_ip || "—")}<br>
+      Впервые: ${fmtTime(p.first_seen)} · Последний раз: ${fmtTime(p.last_seen)}</p>
+
+    <div class="panel glass" style="margin:12px 0">
+      <h3>Действия</h3>
+      <div class="form-grid">
+        <label>Изменить баланс (±)
+          <div class="row"><input type="number" id="pDelta" placeholder="напр. 500 или -100" style="width:120px">
+          <input id="pReason" placeholder="причина" style="flex:1"></div></label>
+        <label>Подарок
+          <div class="row">
+            <select id="pGiftKind" onchange="$('#pGiftAmountWrap').style.display=this.value==='coins'?'':'none';$('#pGiftItemWrap').style.display=this.value==='coins'?'none':''">
+              <option value="coins">монеты</option><option value="item">предмет</option></select>
+            <span id="pGiftAmountWrap"><input type="number" id="pGiftAmount" placeholder="кол-во" style="width:90px"></span>
+            <span id="pGiftItemWrap" style="display:none"><input id="pGiftKey" placeholder="avatar:id" style="width:130px">
+            <input type="number" id="pGiftQty" value="1" min="1" max="99" style="width:56px"></span>
+          </div></label>
+        <label>Бан
+          <div class="row">
+            <input id="pBanReason" placeholder="причина" style="flex:1">
+            <select id="pBanHours"><option value="0">навсегда</option><option value="1">1 час</option>
+              <option value="24">1 день</option><option value="168">7 дней</option>
+              <option value="720">30 дней</option><option value="8760">1 год</option></select>
+          </div></label>
+        <label>Роли<div class="row">${roleChecks}</div></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn-sm btn-primary" onclick="actBalance('${esc(p.ely_id)}')">Применить баланс</button>
+        <button class="btn-sm" onclick="actGift('${esc(p.ely_id)}')">Подарить</button>
+        <button class="btn-sm ${p.banned ? "" : "btn-danger"}" onclick="actBan('${esc(p.ely_id)}', ${p.banned ? "false" : "true"})">
+          ${p.banned ? "Разблокировать" : "Заблокировать"}</button>
+        <button class="btn-sm btn-ghost" onclick="actRoles('${esc(p.username)}')">Сохранить роли</button>
+      </div>
+    </div>
+
+    <div class="panel glass" style="margin:12px 0"><h3>Инвентарь</h3><p>${inv}</p></div>
+    <div class="panel glass"><h3>Последние транзакции</h3>
+      <table><tr><th>Когда</th><th>Тип</th><th>Кол-во</th><th>Причина</th><th>Кто</th></tr>${tx}</table>
+    </div>`);
+}
+
+async function actBalance(id) {
+  const delta = parseInt($("#pDelta").value, 10);
+  const reason = $("#pReason").value.trim();
+  if (!delta || reason.length < 3) return toast("Укажите число и причину (от 3 символов).", "err");
+  try {
+    const r = await api(`/panel/players/${encodeURIComponent(id)}/balance`,
+      { method: "POST", body: { delta, reason } });
+    toast(`Баланс обновлён: ${r.coins} 🪙`);
+    openPlayer(id);
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function actGift(id) {
+  const kind = $("#pGiftKind").value;
+  const message = $("#pReason").value.trim();
+  const body = kind === "coins"
+    ? { kind, amount: parseInt($("#pGiftAmount").value, 10) || 0, message }
+    : { kind, itemKey: $("#pGiftKey").value.trim(), qty: parseInt($("#pGiftQty").value, 10) || 1, message };
+  try {
+    await api(`/panel/players/${encodeURIComponent(id)}/gift`, { method: "POST", body });
+    toast("Подарок отправлен 🎁");
+    openPlayer(id);
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function actBan(id, banned) {
+  const reason = $("#pBanReason").value.trim();
+  const hours = parseInt($("#pBanHours").value, 10) || 0;
+  if (banned && !confirm("Заблокировать игрока? Лаунчер закроется у него при входе.")) return;
+  try {
+    await api(`/panel/players/${encodeURIComponent(id)}/ban`,
+      { method: "POST", body: { banned, reason, hours } });
+    toast(banned ? "Игрок заблокирован." : "Игрок разблокирован.");
+    openPlayer(id);
+    if (state.tab === "players") switchTab("players");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function actRoles(name) {
+  const roles = [...document.querySelectorAll(".roleCk:checked")].map((c) => c.value);
+  try {
+    await api("/panel/roles", { method: "POST", body: { name, roles } });
+    toast("Роли сохранены.");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Роли ------------------------------ */
+
+async function renderRoles() {
+  const data = await api("/panel/roles");
+  const blocks = data.roles.map((role) => {
+    const holders = (data.holders[role] || []).map((n) => `<span class="badge" style="margin:2px">${esc(n)}</span>`).join("");
+    return `<div style="margin-bottom:8px"><b>${esc(role)}</b>: ${holders || "<span class='muted'>никто</span>"}</div>`;
+  }).join("");
+  const roleChecks = data.roles.map((r) =>
+    `<label class="row small" style="gap:4px"><input type="checkbox" class="roleCk2" value="${r}" style="width:auto"> ${r}</label>`).join("");
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <h3>Выдать/снять роли</h3>
+      <p class="muted small">Игрок должен хотя бы раз зайти в лаунчер. Пустой список — роли снимаются.</p>
+      <div class="row">
+        <input id="roleName" placeholder="Ник игрока" style="width:220px">
+        <div class="row">${roleChecks}</div>
+        <button class="btn-sm btn-primary" onclick="saveRoles()">Сохранить</button>
+      </div>
+    </div>
+    <div class="panel glass"><h3>Кто чем обладал</h3>${blocks}</div>`;
+}
+
+async function saveRoles() {
+  const name = $("#roleName").value.trim();
+  const roles = [...document.querySelectorAll(".roleCk2:checked")].map((c) => c.value);
+  if (!name) return toast("Введите ник.", "err");
+  try {
+    await api("/panel/roles", { method: "POST", body: { name, roles } });
+    toast("Роли сохранены.");
+    switchTab("roles");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Монеты ------------------------------ */
+
+let coinsQuery = "";
+async function renderCoins() {
+  const data = await api(`/panel/transactions?q=${encodeURIComponent(coinsQuery)}&limit=100`);
+  const rows = data.transactions.map((t) =>
+    `<tr><td class="muted small">${fmtTime(t.created)}</td>
+      <td><b>${esc(t.player_name || t.ely_id)}</b></td>
+      <td>${esc(t.kind)}</td>
+      <td style="color:${t.amount >= 0 ? "var(--online)" : "var(--offline)"}">${t.amount > 0 ? "+" : ""}${t.amount}</td>
+      <td>${esc(t.reason)}</td><td class="muted">${esc(t.actor || "—")}</td></tr>`).join("")
+    || `<tr><td colspan="6" class="muted">Транзакций нет</td></tr>`;
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <form class="row" onsubmit="event.preventDefault(); coinsQuery=$('#cq').value; switchTab('coins');">
+        <input id="cq" class="grow" placeholder="Поиск по нику или причине…" value="${esc(coinsQuery)}">
+        <button class="btn-primary">Найти</button>
+      </form>
+    </div>
+    <div class="panel glass">
+      <table><tr><th>Когда</th><th>Игрок</th><th>Тип</th><th>Кол-во</th><th>Причина</th><th>Кто</th></tr>${rows}</table>
+    </div>`;
+}
+
+/* ------------------------------ Промокоды ------------------------------ */
+
+async function renderPromo() {
+  const data = await api("/panel/promo");
+  const rows = data.promos.map((p) => {
+    const reward = p.reward_kind === "coins" ? `${p.reward_amount} 🪙` : esc(p.item_key || "?");
+    const status = !p.active ? `<span class="badge">выключен</span>`
+      : p.expires && p.expires < Date.now() / 1000 ? `<span class="badge ban">истёк</span>`
+      : `<span class="badge ok">активен</span>`;
+    return `<tr><td class="mono"><b>${esc(p.code)}</b></td><td>${reward}</td>
+      <td>${p.uses}${p.max_uses ? "/" + p.max_uses : ""}</td>
+      <td>${p.per_account ? "1 раз" : "∞"}</td>
+      <td class="muted small">${p.expires ? "до " + fmtTime(p.expires) : "бессрочно"}</td>
+      <td>${status}</td>
+      <td><button class="btn-sm btn-danger" onclick="delPromo('${esc(p.code)}')">Удалить</button></td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">Промокодов нет</td></tr>`;
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <h3>Новый промокод</h3>
+      <form class="form-grid" onsubmit="savePromo(event)">
+        <label>Код<input id="pmCode" placeholder="FENIX2026" required></label>
+        <label>Награда<select id="pmKind"><option value="coins">монеты</option><option value="item">предмет</option></select></label>
+        <label id="pmAmountWrap">Количество монет<input id="pmAmount" type="number" min="0" value="100"></label>
+        <label id="pmItemWrap" style="display:none">Ключ предмета<input id="pmItem" placeholder="avatar:phoenix"></label>
+        <label>Макс. использований (0 = ∞)<input id="pmMax" type="number" min="0" value="0"></label>
+        <label>Срок (часов, 0 = ∞)<input id="pmHours" type="number" min="0" value="0"></label>
+        <label>Награждение<div class="row"><label class="row small"><input type="checkbox" id="pmPer" checked style="width:auto"> 1 раз на аккаунт</label></div></label>
+        <label>&nbsp;<button class="btn-primary" type="submit">Создать</button></label>
+      </form>
+    </div>
+    <div class="panel glass">
+      <table><tr><th>Код</th><th>Награда</th><th>Использовано</th><th>Лимит</th><th>Срок</th><th>Статус</th><th></th></tr>${rows}</table>
+    </div>`;
+  $("#pmKind").addEventListener("change", function () {
+    $("#pmAmountWrap").style.display = this.value === "coins" ? "" : "none";
+    $("#pmItemWrap").style.display = this.value === "coins" ? "none" : "";
+  });
+}
+
+async function savePromo(e) {
+  e.preventDefault();
+  const body = {
+    code: $("#pmCode").value.trim(),
+    rewardKind: $("#pmKind").value,
+    rewardAmount: parseInt($("#pmAmount").value, 10) || 0,
+    itemKey: $("#pmItem") ? $("#pmItem").value.trim() : "",
+    maxUses: parseInt($("#pmMax").value, 10) || 0,
+    perAccount: $("#pmPer").checked,
+    expiresHours: parseInt($("#pmHours").value, 10) || 0,
+    active: true,
+  };
+  try {
+    await api("/panel/promo", { method: "POST", body });
+    toast(`Промокод ${body.code} создан.`);
+    switchTab("promo");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function delPromo(code) {
+  if (!confirm(`Удалить промокод ${code}?`)) return;
+  try { await api(`/panel/promo/${encodeURIComponent(code)}`, { method: "DELETE" }); toast("Удалён."); switchTab("promo"); }
+  catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Кейсы ------------------------------ */
+
+let casesDraft = null;
+
+async function renderCases() {
+  const data = await api("/panel/cases");
+  casesDraft = JSON.parse(JSON.stringify(data.cases));
+  renderCasesEditor();
+}
+
+function renderCasesEditor() {
+  const blocks = casesDraft.map((c, ci) => {
+    const prizes = (c.prizes || []).map((p, pi) => `
+      <div class="prize-row">
+        <select onchange="casePrizeKind(${ci},${pi},this.value)">
+          <option value="coins" ${p.kind === "coins" ? "selected" : ""}>монеты</option>
+          <option value="item" ${p.kind === "item" ? "selected" : ""}>предмет</option>
+        </select>
+        ${p.kind === "coins"
+          ? `<input type="number" min="1" value="${p.amount || 0}" onchange="casesDraft[${ci}].prizes[${pi}].amount=+this.value" placeholder="монет">`
+          : `<input value="${esc(p.itemKey || "")}" onchange="casesDraft[${ci}].prizes[${pi}].itemKey=this.value" placeholder="avatar:id">`}
+        <input type="number" min="1" value="${p.weight || 1}" onchange="casesDraft[${ci}].prizes[${pi}].weight=+this.value" title="Вес">
+        <input value="${esc(p.label || "")}" onchange="casesDraft[${ci}].prizes[${pi}].label=this.value" placeholder="подпись">
+        <button class="btn-sm btn-danger" onclick="casePrizeDel(${ci},${pi})">✕</button>
+      </div>`).join("");
+    return `
+      <div class="case-block">
+        <div class="row" style="margin-bottom:8px">
+          <input value="${esc(c.id)}" onchange="casesDraft[${ci}].id=this.value" style="width:130px" placeholder="id">
+          <input value="${esc(c.title)}" onchange="casesDraft[${ci}].title=this.value" class="grow" placeholder="Название">
+          <input type="number" min="0" value="${c.cost || 0}" onchange="casesDraft[${ci}].cost=+this.value" style="width:90px" title="Цена, FT coins">
+          <button class="btn-sm btn-danger" onclick="caseDel(${ci})">Удалить кейс</button>
+        </div>
+        <input value="${esc(c.desc || "")}" onchange="casesDraft[${ci}].desc=this.value" class="grow"
+          style="width:100%;margin-bottom:8px" placeholder="Описание">
+        <p class="muted small" style="margin:4px 0">Призы (вес — вероятность):</p>
+        ${prizes || "<p class='muted small'>Призов нет</p>"}
+        <button class="btn-sm btn-ghost" onclick="casePrizeAdd(${ci})">+ приз</button>
+      </div>`;
+  }).join("");
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn-primary" onclick="saveCases()">💾 Сохранить все кейсы</button>
+        <button class="btn-ghost" onclick="caseAdd()">+ Новый кейс</button>
+        <span class="muted small">Кейсы открываются игроками за FT coins в лаунчере.</span>
+      </div>
+      ${blocks || "<p class='muted'>Кейсов нет — добавьте первый.</p>"}
+    </div>`;
+}
+
+function caseAdd() {
+  casesDraft.push({ id: "case-" + (casesDraft.length + 1), title: "Новый кейс", desc: "", cost: 100,
+    prizes: [{ kind: "coins", amount: 50, weight: 1, label: "50 FT" }] });
+  renderCasesEditor();
+}
+function caseDel(ci) { casesDraft.splice(ci, 1); renderCasesEditor(); }
+function casePrizeAdd(ci) {
+  casesDraft[ci].prizes.push({ kind: "coins", amount: 10, weight: 1, label: "" });
+  renderCasesEditor();
+}
+function casePrizeDel(ci, pi) { casesDraft[ci].prizes.splice(pi, 1); renderCasesEditor(); }
+function casePrizeKind(ci, pi, kind) {
+  const p = casesDraft[ci].prizes[pi];
+  if (kind === "coins" && !p.amount) p.amount = 10;
+  if (kind === "item" && !p.itemKey) p.itemKey = "";
+  p.kind = kind;
+  renderCasesEditor();
+}
+
+async function saveCases() {
+  try {
+    const r = await api("/panel/cases", { method: "POST", body: { cases: casesDraft } });
+    toast(`Сохранено кейсов: ${r.count}`);
+  } catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Косметика ------------------------------ */
+
+let cosCache = {};
+
+async function renderCosmetics() {
+  const data = await api("/panel/cosmetics");
+  cosCache = {};
+  const cards = data.items.map((it) => {
+    cosCache[it.id] = it;
+    return `
+    <div class="cos-card glass">
+      ${it.imageUrl
+        ? `<img class="thumb" src="${esc(it.imageUrl)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;thumb missing&quot;>🖼</div>'">`
+        : `<div class="thumb missing">🖼</div>`}
+      <div class="t">${esc(it.title)}</div>
+      <div class="small muted">${esc(it.kind)} · <span class="badge ${esc(it.rarity)}">${esc(it.rarity)}</span> · ${it.price} 🪙</div>
+      <div class="row" style="justify-content:center;margin-top:8px">
+        <button class="btn-sm btn-ghost" onclick="editCosmeticById('${esc(it.id)}')">Изменить</button>
+        <button class="btn-sm btn-danger" onclick="delCosmetic('${esc(it.id)}')">✕</button>
+      </div>
+    </div>`;
+  }).join("") || "<p class='muted'>Каталог пуст — добавьте первую аватарку или фон.</p>";
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <div class="row">
+        <button class="btn-primary" onclick="editCosmetic(null)">+ Добавить предмет</button>
+        <span class="muted small">Аватарки, фоны и рамки для профиля. Картинка — PNG до 512 КБ.</span>
+      </div>
+    </div>
+    <div class="cos-grid">${cards}</div>`;
+}
+
+function editCosmeticById(id) { editCosmetic(cosCache[id] || null); }
+
+function editCosmetic(item) {
+  const it = item || { id: "", kind: "avatar", title: "", price: 100, rarity: "common", image: "" };
+  openModal(`
+    <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
+    <h3>${item ? "Изменить" : "Новый"} предмет</h3>
+    <form class="form-grid" onsubmit="saveCosmetic(event, ${item ? "true" : "false"})">
+      <label>id (латиница, -/_)
+        <input id="csId" value="${esc(it.id)}" ${item ? "disabled" : ""} required pattern="[a-z0-9][a-z0-9_-]{1,31}"></label>
+      <label>Тип<select id="csKind">
+        <option value="avatar" ${it.kind === "avatar" ? "selected" : ""}>аватарка</option>
+        <option value="background" ${it.kind === "background" ? "selected" : ""}>фон</option>
+        <option value="frame" ${it.kind === "frame" ? "selected" : ""}>рамка</option></select></label>
+      <label>Название<input id="csTitle" value="${esc(it.title)}" required maxlength="60"></label>
+      <label>Цена (FT coins)<input id="csPrice" type="number" min="0" value="${it.price}"></label>
+      <label>Редкость<select id="csRarity">
+        ${["common", "rare", "epic", "legendary"].map((r) =>
+          `<option value="${r}" ${it.rarity === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+      <label class="wide">Картинка (PNG)
+        <input type="file" id="csFile" accept="image/png" onchange="cosPreview(this)">
+        <img id="csPreview" src="" style="max-width:120px;max-height:120px;display:${it.image ? "none" : "none"};border-radius:8px">
+      </label>
+      <div class="wide row"><button class="btn-primary" type="submit">Сохранить</button>
+        <button class="btn-ghost" type="button" onclick="closeModal()">Отмена</button></div>
+    </form>`);
+}
+
+function cosPreview(input) {
+  const f = input.files && input.files[0];
+  const img = $("#csPreview");
+  if (!f) { img.style.display = "none"; return; }
+  img.src = URL.createObjectURL(f);
+  img.style.display = "block";
+}
+
+async function saveCosmetic(e, isEdit) {
+  e.preventDefault();
+  const body = {
+    id: $("#csId").value.trim(),
+    kind: $("#csKind").value,
+    title: $("#csTitle").value.trim(),
+    price: parseInt($("#csPrice").value, 10) || 0,
+    rarity: $("#csRarity").value,
+    image: "",
+  };
+  const file = $("#csFile").files && $("#csFile").files[0];
+  if (file) {
+    if (file.size > 512 * 1024) return toast("PNG больше 512 КБ.", "err");
+    body.image = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).split(",")[1] || "");
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    });
+  }
+  try {
+    await api("/panel/cosmetics", { method: "POST", body });
+    toast("Сохранено.");
+    closeModal();
+    switchTab("cosmetics");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function delCosmetic(id) {
+  if (!confirm(`Удалить «${id}» из каталога?`)) return;
+  try { await api(`/panel/cosmetics/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Удалено."); switchTab("cosmetics"); }
+  catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Новости и объявления ------------------------------ */
+
+let newsCache = {};
+
+async function renderNews() {
+  const [newsData, noticesData] = await Promise.all([
+    api("/admin/news"), api("/admin/notices"),
+  ]);
+  newsCache = {};
+  const news = newsData.news.map((n) => {
+    newsCache[n.id] = n;
+    return `
+    <div class="fb-card">
+      <div class="row"><span class="badge ember">${esc(n.kind)}</span><b>${esc(n.title)}</b>
+        <span class="muted small">${fmtTime(n.updated)}</span><div class="grow"></div>
+        <button class="btn-sm btn-ghost" onclick="editNewsById(${n.id})">Изменить</button>
+        <button class="btn-sm btn-danger" onclick="delNews(${n.id})">✕</button></div>
+      <p class="muted" style="white-space:pre-wrap;margin:6px 0 0">${esc(n.text)}</p>
+    </div>`;
+  }).join("") || "<p class='muted'>Новостей нет.</p>";
+
+  const notices = noticesData.notices.map((n) => `
+    <tr><td><span class="badge">${esc(n.scope)}</span></td><td>${esc(n.message)}</td>
+      <td class="muted small">${n.expires ? "до " + fmtTime(n.expires) : "бессрочно"}</td>
+      <td><button class="btn-sm btn-danger" onclick="delNotice(${n.id})">✕</button></td></tr>`).join("")
+    || `<tr><td colspan="4" class="muted">Объявлений нет</td></tr>`;
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <div class="row" style="margin-bottom:8px"><h3 style="margin:0">📰 Новости лаунчера</h3>
+        <div class="grow"></div>
+        <button class="btn-sm btn-primary" onclick="editNews(null)">+ Новость</button></div>
+      ${news}
+    </div>
+    <div class="panel glass">
+      <h3>📢 Объявления (показываются в лаунчере)</h3>
+      <form class="row" onsubmit="saveNotice(event)" style="margin-bottom:10px">
+        <select id="ntScope"><option value="all">всем</option><option value="banned">забаненным</option></select>
+        <input id="ntMessage" class="grow" placeholder="Текст объявления" required maxlength="500">
+        <input id="ntHours" type="number" min="0" value="24" style="width:90px" title="часов">
+        <button class="btn-primary" type="submit">Опубликовать</button>
+      </form>
+      <table><tr><th>Кому</th><th>Текст</th><th>Срок</th><th></th></tr>${notices}</table>
+    </div>`;
+}
+
+function editNewsById(id) { editNews(newsCache[id] || null); }
+
+function editNews(n) {
+  const it = n || { kind: "launcher", title: "", text: "" };
+  openModal(`
+    <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
+    <h3>${n ? "Изменить" : "Новая"} новость</h3>
+    <form class="form-grid" onsubmit="saveNews(event, ${n ? n.id : "null"})">
+      <label>Тип<input id="nwKind" value="${esc(it.kind)}" maxlength="16" placeholder="launcher / server / event"></label>
+      <label class="wide">Заголовок<input id="nwTitle" value="${esc(it.title)}" required maxlength="120"></label>
+      <label class="wide">Текст<textarea id="nwText" rows="6" required maxlength="4000">${esc(it.text)}</textarea></label>
+      <div class="wide row"><button class="btn-primary" type="submit">Сохранить</button>
+        <button class="btn-ghost" type="button" onclick="closeModal()">Отмена</button></div>
+    </form>`);
+}
+
+async function saveNews(e, id) {
+  e.preventDefault();
+  const body = { id: id || null, kind: $("#nwKind").value.trim() || "launcher",
+    title: $("#nwTitle").value.trim(), text: $("#nwText").value };
+  try {
+    await api("/admin/news", { method: "POST", body });
+    toast("Новость сохранена.");
+    closeModal();
+    switchTab("news");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function delNews(id) {
+  if (!confirm("Удалить новость?")) return;
+  try { await api(`/admin/news/${id}`, { method: "DELETE" }); toast("Удалено."); switchTab("news"); }
+  catch (err) { toast(err.message, "err"); }
+}
+
+async function saveNotice(e) {
+  e.preventDefault();
+  try {
+    await api("/admin/notices", { method: "POST", body: {
+      scope: $("#ntScope").value, message: $("#ntMessage").value.trim(),
+      hours: parseInt($("#ntHours").value, 10) || 0,
+    } });
+    toast("Объявление опубликовано.");
+    switchTab("news");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function delNotice(id) {
+  try { await api(`/admin/notices/${id}`, { method: "DELETE" }); toast("Удалено."); switchTab("news"); }
+  catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Обращения ------------------------------ */
+
+let fbFilter = "";
+async function renderFeedback() {
+  const data = await api("/panel/feedback" + fbFilter);
+  const cards = data.feedback.map((f) => `
+    <div class="fb-card">
+      <div class="row">
+        <span class="badge ${f.done ? "ok" : ""}">${f.done ? "закрыто" : "открыто"}</span>
+        <b>${esc(f.username || "аноним")}</b>
+        <span class="badge">${esc(f.kind)}</span>
+        <span class="muted small">${fmtTime(f.created)}</span>
+        ${f.contact ? `<span class="muted small">контакт: ${esc(f.contact)}</span>` : ""}
+        <div class="grow"></div>
+        <button class="btn-sm btn-ghost" onclick="toggleFb(${f.id}, ${f.done ? 0 : 1})">${f.done ? "Открыть" : "Закрыть"}</button>
+      </div>
+      <p style="white-space:pre-wrap;margin:6px 0">${esc(f.text)}</p>
+      ${f.reply ? `<p class="small" style="color:var(--ember-200);margin:4px 0">Ответ: ${esc(f.reply)}</p>` : ""}
+      <form class="row" onsubmit="replyFb(event, ${f.id})">
+        <input class="grow" placeholder="Ответ игроку…" maxlength="4000" value="${esc(f.reply || "")}">
+        <button class="btn-sm btn-primary" type="submit">Сохранить ответ</button>
+      </form>
+    </div>`).join("") || "<p class='muted'>Обращений нет.</p>";
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <div class="row">
+        <button class="btn-sm ${fbFilter === "" ? "btn-primary" : "btn-ghost"}" onclick="fbFilter='';switchTab('feedback')">Все</button>
+        <button class="btn-sm ${fbFilter === "?done=0" ? "btn-primary" : "btn-ghost"}" onclick="fbFilter='?done=0';switchTab('feedback')">Открытые</button>
+        <button class="btn-sm ${fbFilter === "?done=1" ? "btn-primary" : "btn-ghost"}" onclick="fbFilter='?done=1';switchTab('feedback')">Закрытые</button>
+      </div>
+    </div>
+    <div class="panel glass">${cards}</div>`;
+}
+
+async function toggleFb(id, done) {
+  try { await api(`/panel/feedback/${id}`, { method: "POST", body: { done: !!done } }); switchTab("feedback"); }
+  catch (err) { toast(err.message, "err"); }
+}
+async function replyFb(e, id) {
+  e.preventDefault();
+  try {
+    await api(`/panel/feedback/${id}`, { method: "POST", body: { reply: e.target.querySelector("input").value } });
+    toast("Ответ сохранён.");
+    switchTab("feedback");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ 2FA ------------------------------ */
+
+$("#btn2fa").addEventListener("click", async () => {
+  let st;
+  try { st = await api("/panel/2fa/status"); } catch (err) { return toast(err.message, "err"); }
+  openModal(`
+    <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
+    <h3>🔐 Двухфакторная аутентификация</h3>
+    ${st.enabled ? twoFaDisableForm() : twoFaEnableForm()}`);
+});
+
+function twoFaEnableForm() {
+  return `
+    <p class="muted">2FA сейчас <b>выключена</b>. Включите: отсканируйте QR или введите секрет
+    в Google Authenticator / Authy / Яндекс.Ключ — вход в панель потребует код из приложения.</p>
+    <div id="twoFaStep1">
+      <label class="small" style="display:block;margin-bottom:6px">Пароль</label>
+      <input type="password" id="tfPass" style="width:100%;margin-bottom:10px">
+      <button class="btn-primary" onclick="twoFaEnroll()">Начать настройку</button>
+    </div>
+    <div id="twoFaStep2" style="display:none">
+      <p class="small">1) Добавьте секрет в приложение-аутентификатор:</p>
+      <p class="mono" id="tfSecret" style="font-size:16px;background:var(--coal-800);padding:10px;border-radius:8px;user-select:all"></p>
+      <p class="small muted" id="tfUrl" style="word-break:break-all"></p>
+      <p class="small">2) Введите код из приложения:</p>
+      <div class="row"><input id="tfCode" inputmode="numeric" maxlength="6" placeholder="6 цифр" style="width:140px">
+        <button class="btn-primary" onclick="twoFaConfirm()">Включить 2FA</button></div>
+    </div>`;
+}
+
+function twoFaDisableForm() {
+  return `
+    <p class="muted">2FA <b>включена</b>. Выключить можно, только имея пароль и действующий код.</p>
+    <label class="small" style="display:block;margin-bottom:6px">Пароль</label>
+    <input type="password" id="tfPass" style="width:100%;margin-bottom:8px">
+    <label class="small" style="display:block;margin-bottom:6px">Код из приложения</label>
+    <div class="row"><input id="tfCode" inputmode="numeric" maxlength="6" placeholder="6 цифр" style="width:140px">
+      <button class="btn-danger" onclick="twoFaDisable()">Выключить 2FA</button></div>`;
+}
+
+async function twoFaEnroll() {
+  try {
+    const r = await api("/panel/2fa/enroll", { method: "POST", body: { password: $("#tfPass").value } });
+    $("#tfSecret").textContent = r.secret;
+    $("#tfUrl").textContent = r.otpauthUrl;
+    $("#twoFaStep1").style.display = "none";
+    $("#twoFaStep2").style.display = "block";
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function twoFaConfirm() {
+  try {
+    await api("/panel/2fa/confirm", { method: "POST", body: {
+      password: $("#tfPass").value, secret: $("#tfSecret").textContent.trim(), code: $("#tfCode").value.trim(),
+    } });
+    toast("2FA включена! Теперь вход — пароль + код.");
+    closeModal();
+    $("#whoami").textContent = "2FA включена 🔐";
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function twoFaDisable() {
+  try {
+    await api("/panel/2fa/disable", { method: "POST", body: {
+      password: $("#tfPass").value, code: $("#tfCode").value.trim(),
+    } });
+    toast("2FA выключена.");
+    closeModal();
+    $("#whoami").textContent = "2FA выключена";
+  } catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Старт ------------------------------ */
+
+(async function boot() {
+  if (loadToken()) {
+    try { await api("/panel/stats"); enterApp(); return; } catch { /* просрочен */ }
+  }
+  $("#loginView").style.display = "flex";
+})();
+</script>
+</body>
+</html>

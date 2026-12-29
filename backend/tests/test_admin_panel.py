@@ -1,0 +1,585 @@
+# -*- coding: utf-8 -*-
+"""Тесты админ-панели и серверной экономики (launcher_id, баны, промокоды, кейсы)."""
+import base64
+import hashlib
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+import admin_panel
+import app as backend
+import ely_auth
+import security
+import store
+import totp
+
+ADMIN_PASS = "Panel-Secret-123"
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "admin.db"))
+    monkeypatch.setattr(admin_panel, "CASES_FILE", str(tmp_path / "cases.json"))
+    # Все новые файлы админки — тоже во временную папку, чтобы тесты не трогали data/.
+    monkeypatch.setattr(admin_panel, "TOTP_FILE", str(tmp_path / "totp.key"))
+    monkeypatch.setattr(admin_panel, "COSMETICS_FILE", str(tmp_path / "cosmetics.json"))
+    monkeypatch.setattr(admin_panel, "COSMETICS_DIR", str(tmp_path / "cosmetics"))
+    admin_panel.init_db()
+    return store
+
+
+@pytest.fixture
+def password_file(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    path = tmp_path / "admin_password.txt"
+    path.write_text("# пароль админки\n\n  Panel-Secret-123  \n", encoding="utf-8")
+    monkeypatch.setattr(admin_panel, "PASSWORD_FILE", str(path))
+    admin_panel._attempts.clear()
+    return str(path)
+
+
+@pytest.fixture
+def client(password_file, db, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    security.reset_rate_limit()
+    monkeypatch.setattr(admin_panel, "_write_limiter", security.RateLimiter(10000, 60.0))
+    monkeypatch.setattr(admin_panel, "_feedback_limiter", security.RateLimiter(10000, 60.0))
+    return TestClient(backend.app, client=("127.0.0.1", 50000))
+
+
+@pytest.fixture
+def admin_token(client: TestClient) -> str:
+    response = client.post("/api/launcher/panel/login", json={"password": ADMIN_PASS})
+    assert response.status_code == 200
+    return response.json()["token"]
+
+
+def _expected_offline_uuid(nick: str) -> str:
+    """Независимый пересчёт по спецификации: MD5("OfflinePlayer:<nick>"), UUID v3-биты."""
+    digest = bytearray(hashlib.md5(f"OfflinePlayer:{nick}".encode("utf-8")).digest())
+    digest[6] = (digest[6] & 0x0F) | 0x30
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    hex_str = digest.hex()
+    return f"{hex_str[0:8]}-{hex_str[8:12]}-{hex_str[12:16]}-{hex_str[16:20]}-{hex_str[20:32]}"
+
+
+# ---------------------------------------------------------------------------
+# Пиратка: UUID лаунчера и регистрация
+# ---------------------------------------------------------------------------
+
+
+def test_offline_uuid_matches_minecraft_algorithm(db) -> None:
+    for nick in ["Player", "Steve123", "BloodRayT"]:
+        assert ely_auth.offline_uuid(nick) == _expected_offline_uuid(nick)
+    assert ely_auth.offline_uuid("Player") == ely_auth.offline_uuid("Player")
+    assert ely_auth.offline_uuid("Player") != ely_auth.offline_uuid("player")
+    uuid_value = ely_auth.offline_uuid("Player")
+    assert uuid_value[14] == "3"  # версия UUID v3
+    assert uuid_value[19] in "89ab"  # RFC 4122-вариант
+
+
+def test_register_offline_player(client: TestClient, db) -> None:
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": "launcher-uuid-0001", "version": "0.12.0"},
+        headers={"x-offline-nick": "PiratNick"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["account"] == "offline"
+    assert body["username"] == "PiratNick"
+    assert body["elyId"] == _expected_offline_uuid("PiratNick")
+    assert body["launcherId"] == "launcher-uuid-0001"
+    assert body["banned"] is False
+
+
+def test_register_ely_player(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ely_auth, "verify", lambda token: {"sub": "ely-account-42", "preferred_username": "ElyPlayer"}
+    )
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": "launcher-uuid-0002", "version": "0.12.0"},
+        headers={"authorization": "Bearer fake-ely-jwt"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account"] == "ely"
+    assert body["elyId"] == "ely-account-42"
+    assert body["username"] == "ElyPlayer"
+
+
+def test_register_rejects_bad_launcher_id(client: TestClient, db) -> None:
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": "x", "version": ""},
+        headers={"x-offline-nick": "PiratNick"},
+    )
+    assert response.status_code in (400, 422)
+
+
+def test_economy_requires_identity(client: TestClient, db) -> None:
+    assert client.get("/api/launcher/economy/me").status_code == 401
+    assert client.post(
+        "/api/launcher/economy/register", json={"launcherId": "launcher-uuid-0003"}
+    ).status_code == 401
+
+
+def test_offline_nick_validation(client: TestClient, db) -> None:
+    # Ник с недопустимыми символами (заголовок HTTP — только ASCII).
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": "launcher-uuid-0004"},
+        headers={"x-offline-nick": "ab!"},
+    )
+    assert response.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Бан: блокировка лаунчера и экономики
+# ---------------------------------------------------------------------------
+
+
+def _register_offline(client: TestClient, nick: str, launcher_id: str) -> dict:
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": launcher_id, "version": "0.12.0"},
+        headers={"x-offline-nick": nick},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_ban_blocks_economy_and_launch(client: TestClient, db, admin_token: str) -> None:
+    player = _register_offline(client, "BanMe", "launcher-uuid-0100")
+    ely_id = player["elyId"]
+    headers = {"authorization": f"Bearer {admin_token}"}
+
+    banned = client.post(
+        f"/api/launcher/panel/players/{ely_id}/ban",
+        json={"banned": True, "reason": "Читерство", "hours": 24},
+        headers=headers,
+    )
+    assert banned.status_code == 200
+    assert banned.json()["banned"] is True
+
+    me = client.get("/api/launcher/economy/me", headers={"x-offline-nick": "BanMe"}).json()
+    assert me["banned"] is True
+    assert me["banReason"] == "Читерство"
+    assert me["banExpires"] > 0
+
+    assert client.post(
+        "/api/launcher/economy/daily", headers={"x-offline-nick": "BanMe"}
+    ).status_code == 403
+    assert client.post(
+        "/api/launcher/economy/promo",
+        json={"code": "ANYCODE"},
+        headers={"x-offline-nick": "BanMe"},
+    ).status_code == 403
+    assert client.post(
+        "/api/launcher/economy/cases/open",
+        json={"caseId": "starter"},
+        headers={"x-offline-nick": "BanMe"},
+    ).status_code == 403
+
+    # Регистрация при бане работает — лаунчер должен узнать о блокировке.
+    again = _register_offline(client, "BanMe", "launcher-uuid-0100")
+    assert again["banned"] is True
+    assert again["banReason"] == "Читерство"
+
+    # Разбан — доступ восстановлен.
+    unbanned = client.post(
+        f"/api/launcher/panel/players/{ely_id}/ban",
+        json={"banned": False},
+        headers=headers,
+    )
+    assert unbanned.status_code == 200
+    me = client.get("/api/launcher/economy/me", headers={"x-offline-nick": "BanMe"}).json()
+    assert me["banned"] is False
+    assert client.post("/api/launcher/economy/daily", headers={"x-offline-nick": "BanMe"}).status_code == 200
+
+
+def test_expired_ban_is_swept(client: TestClient, db, admin_token: str) -> None:
+    player = _register_offline(client, "TempBan", "launcher-uuid-0101")
+    ely_id = player["elyId"]
+    headers = {"authorization": f"Bearer {admin_token}"}
+    # Бан уже с истёкшим сроком: ставим ban_expires в прошлое напрямую.
+    client.post(
+        f"/api/launcher/panel/players/{ely_id}/ban",
+        json={"banned": True, "reason": "Пробный", "hours": 1},
+        headers=headers,
+    )
+    with store.connect() as conn:
+        conn.execute(
+            "UPDATE players SET ban_expires = ? WHERE ely_id = ?", (store.now() - 10, ely_id)
+        )
+    me = client.get("/api/launcher/economy/me", headers={"x-offline-nick": "TempBan"}).json()
+    assert me["banned"] is False
+
+
+# ---------------------------------------------------------------------------
+# Панель: вход, статистика, монеты, промокоды, кейсы
+# ---------------------------------------------------------------------------
+
+
+def test_panel_login_and_stats(client: TestClient, db) -> None:
+    assert client.post("/api/launcher/panel/login", json={"password": "wrong"}).status_code == 401
+    assert client.get("/api/launcher/panel/stats").status_code == 401
+
+    _register_offline(client, "StatOne", "launcher-uuid-0200")
+    token = _admin_token(client)
+    stats = client.get("/api/launcher/panel/stats", headers={"authorization": f"Bearer {token}"}).json()
+    assert stats["players"] >= 1
+    assert stats["generatedAt"] > 0
+
+
+def _admin_token(client: TestClient) -> str:
+    """Токен админки для тестов, где фикстура не используется."""
+    return client.post("/api/launcher/panel/login", json={"password": ADMIN_PASS}).json()["token"]
+
+
+def test_admin_balance_gift_and_transaction_log(client: TestClient, db) -> None:
+    player = _register_offline(client, "RichPlayer", "launcher-uuid-0300")
+    ely_id = player["elyId"]
+    headers = {"authorization": f"Bearer {_admin_token(client)}"}
+
+    topped = client.post(
+        f"/api/launcher/panel/players/{ely_id}/balance",
+        json={"delta": 1000, "reason": "Тестовое начисление"},
+        headers=headers,
+    )
+    assert topped.status_code == 200
+    assert topped.json()["coins"] == 1000
+
+    gift = client.post(
+        f"/api/launcher/panel/players/{ely_id}/gift",
+        json={"kind": "coins", "amount": 500, "message": "Подарок"},
+        headers=headers,
+    )
+    assert gift.status_code == 200
+    assert gift.json()["coins"] == 1500
+
+    overspend = client.post(
+        f"/api/launcher/panel/players/{ely_id}/balance",
+        json={"delta": -99999, "reason": "Проверка нуля"},
+        headers=headers,
+    )
+    assert overspend.status_code == 400
+
+    card = client.get(f"/api/launcher/panel/players/{ely_id}", headers=headers).json()
+    kinds = [tx["kind"] for tx in card["transactions"]]
+    assert "admin" in kinds and "gift" in kinds
+
+
+def test_promo_code_flow(client: TestClient, db) -> None:
+    _register_offline(client, "PromoUser", "launcher-uuid-0400")
+    headers = {"authorization": f"Bearer {_admin_token(client)}"}
+    saved = client.post(
+        "/api/launcher/panel/promo",
+        json={"code": "start250", "rewardKind": "coins", "rewardAmount": 250, "maxUses": 5},
+        headers=headers,
+    )
+    assert saved.status_code == 200
+
+    redeemed = client.post(
+        "/api/launcher/economy/promo",
+        json={"code": "start250"},
+        headers={"x-offline-nick": "PromoUser"},
+    )
+    assert redeemed.status_code == 200
+    assert redeemed.json()["coins"] == 250
+
+    again = client.post(
+        "/api/launcher/economy/promo",
+        json={"code": "start250"},
+        headers={"x-offline-nick": "PromoUser"},
+    )
+    assert again.status_code == 409  # per-account: один раз с аккаунта
+
+    unknown = client.post(
+        "/api/launcher/economy/promo",
+        json={"code": "NOPE123"},
+        headers={"x-offline-nick": "PromoUser"},
+    )
+    assert unknown.status_code == 404
+
+
+def test_case_open_deducts_coins_and_grants_prize(client: TestClient, db) -> None:
+    player = _register_offline(client, "CaseOpener", "launcher-uuid-0500")
+    ely_id = player["elyId"]
+    headers = {"authorization": f"Bearer {_admin_token(client)}"}
+    topped = client.post(
+        f"/api/launcher/panel/players/{ely_id}/balance",
+        json={"delta": 1000, "reason": "На кейсы"},
+        headers=headers,
+    )
+    assert topped.json()["coins"] == 1000
+
+    opened = client.post(
+        "/api/launcher/economy/cases/open",
+        json={"caseId": "starter"},
+        headers={"x-offline-nick": "CaseOpener"},
+    )
+    assert opened.status_code == 200
+    body = opened.json()
+    assert body["prize"]["kind"] in ("coins", "item")
+    # Стоимость кейса 100: баланс = 1000 - 100 + выигрыш (монеты) или 900 (предмет).
+    prize_amount = body["prize"]["amount"] if body["prize"]["kind"] == "coins" else 0
+    assert body["coins"] == 900 + prize_amount
+
+    # premium стоит 500 — откроем его, пока монет хватает.
+    premium = client.post(
+        "/api/launcher/economy/cases/open",
+        json={"caseId": "premium"},
+        headers={"x-offline-nick": "CaseOpener"},
+    )
+    assert premium.status_code == 200
+    # Проверка нехватки: обнулим баланс админом и попробуем снова.
+    client.post(
+        f"/api/launcher/panel/players/{ely_id}/balance",
+        json={"delta": -premium.json()["coins"], "reason": "Обнуление для теста"},
+        headers=headers,
+    )
+    too_poor = client.post(
+        "/api/launcher/economy/cases/open",
+        json={"caseId": "starter"},
+        headers={"x-offline-nick": "CaseOpener"},
+    )
+    assert too_poor.status_code == 400
+    assert "Не хватает" in too_poor.json()["detail"]
+
+
+def test_daily_cooldown(client: TestClient, db) -> None:
+    _register_offline(client, "DailyGuy", "launcher-uuid-0600")
+    first = client.post("/api/launcher/economy/daily", headers={"x-offline-nick": "DailyGuy"})
+    assert first.status_code == 200
+    assert first.json()["coins"] >= admin_panel.DAILY_COINS
+    second = client.post("/api/launcher/economy/daily", headers={"x-offline-nick": "DailyGuy"})
+    assert second.status_code == 429
+
+
+def test_stats_counts_ely_and_offline_together(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ely_auth, "verify", lambda token: {"sub": "ely-stat-1", "preferred_username": "StatEly"}
+    )
+    _register_offline(client, "StatPirat", "launcher-uuid-0700")
+    client.post(
+        "/api/launcher/economy/register",
+        json={"launcherId": "launcher-uuid-0701", "version": "0.12.0"},
+        headers={"authorization": "Bearer fake"},
+    )
+    token = _admin_token(client)
+    stats = client.get("/api/launcher/panel/stats", headers={"authorization": f"Bearer {token}"}).json()
+    assert stats["players"] >= 2
+    players = client.get(
+        "/api/launcher/panel/players", params={"q": "Stat"}, headers={"authorization": f"Bearer {token}"}
+    ).json()
+    accounts = {player["account"] for player in players["players"]}
+    assert accounts == {"ely", "offline"}
+
+
+def test_admin_endpoints_require_token(client: TestClient, db) -> None:
+    for path in ["/api/launcher/panel/stats", "/api/launcher/panel/players", "/api/launcher/admin/online"]:
+        assert client.get(path).status_code in (401, 503)
+    assert client.post("/api/launcher/admin/notices", json={"message": "хак"}).status_code in (401, 503)
+
+
+# ---------------------------------------------------------------------------
+# Двухфакторная аутентификация (TOTP)
+# ---------------------------------------------------------------------------
+
+
+def test_totp_code_roundtrip_and_window() -> None:
+    secret = totp.generate_secret()
+    ts = 1_700_000_000.0
+    code = totp.current_code(secret, ts)
+    assert len(code) == 6 and code.isdigit()
+    # Тот же шаг и соседние (±30 секунд) — код принимается.
+    assert totp.verify(secret, code, ts)
+    assert totp.verify(secret, code, ts + 29)
+    assert totp.verify(secret, totp.current_code(secret, ts + 30), ts)
+    assert totp.verify(secret, totp.current_code(secret, ts - 30), ts)
+    # Через два шага (60+ секунд) старый код уже не действует.
+    assert not totp.verify(secret, code, ts + 90)
+    # Мусор отклоняется детерминированно.
+    assert not totp.verify(secret, "12345")
+    assert not totp.verify(secret, "abcdef")
+    assert not totp.verify(secret, "")
+    # Детерминированность: один счётчик → один код.
+    assert totp.code_at(secret, 123) == totp.code_at(secret, 123)
+    assert "otpauth://totp/" in totp.otpauth_url(secret)
+
+
+def test_2fa_enroll_confirm_disable_flow(client: TestClient, db,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admin_panel, "LOGIN_LIMIT", 100)
+    # До включения 2FA вход по одному паролю.
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 200
+
+    enrolled = client.post("/api/launcher/panel/2fa/enroll", json={"password": ADMIN_PASS})
+    assert enrolled.status_code == 200
+    secret = enrolled.json()["secret"]
+    assert enrolled.json()["otpauthUrl"].startswith("otpauth://totp/")
+    # enrol не включает 2FA сам — вход всё ещё по паролю.
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 200
+
+    # Подтверждение с неверным кодом секрет не сохраняет.
+    assert client.post("/api/launcher/panel/2fa/confirm",
+                       json={"password": ADMIN_PASS, "secret": secret, "code": "000000"}
+                       ).status_code in (401, 403)
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 200
+
+    # Верный код — 2FA включена.
+    code = totp.current_code(secret)
+    confirmed = client.post("/api/launcher/panel/2fa/confirm",
+                            json={"password": ADMIN_PASS, "secret": secret, "code": code})
+    assert confirmed.status_code == 200 and confirmed.json()["enabled"] is True
+
+    # Вход без кода запрещён (403), с неверным — 401, с верным — токен.
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 403
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS, "code": "111111"}).status_code in (401, 403)
+    login = client.post("/api/launcher/panel/login",
+                        json={"password": ADMIN_PASS, "code": code})
+    assert login.status_code == 200 and login.json()["twoFa"] is True
+    token = login.json()["token"]
+
+    status = client.get("/api/launcher/panel/2fa/status",
+                        headers={"authorization": f"Bearer {token}"})
+    assert status.json()["enabled"] is True
+
+    # Выключение: неверный код не выключает, верный — выключает.
+    assert client.post("/api/launcher/panel/2fa/disable",
+                       json={"password": ADMIN_PASS, "code": "222222"}).status_code in (401, 403)
+    disabled = client.post("/api/launcher/panel/2fa/disable",
+                           json={"password": ADMIN_PASS, "code": totp.current_code(secret)})
+    assert disabled.status_code == 200 and disabled.json()["enabled"] is False
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Кейсы: управление из панели
+# ---------------------------------------------------------------------------
+
+
+def test_panel_cases_save_and_replacement(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    default = client.get("/api/launcher/panel/cases", headers=headers).json()
+    assert [c["id"] for c in default["cases"]] == ["starter", "premium"]
+
+    custom = [{"id": "my-case", "title": "Мой кейс", "desc": "Тест", "cost": 50,
+               "prizes": [{"kind": "coins", "amount": 10, "weight": 1, "label": "10 FT"}]}]
+    saved = client.post("/api/launcher/panel/cases", json={"cases": custom}, headers=headers)
+    assert saved.status_code == 200
+
+    current = client.get("/api/launcher/panel/cases", headers=headers).json()
+    assert [c["id"] for c in current["cases"]] == ["my-case"]
+    # Игрок видит уже новые кейсы.
+    _register_offline(client, "CaseAdmin", "launcher-uuid-0800")
+    economy = client.get("/api/launcher/economy/cases", headers={"x-offline-nick": "CaseAdmin"}).json()
+    assert [c["id"] for c in economy["cases"]] == ["my-case"]
+
+    # Невалидные кейсы отклоняются.
+    for bad in ([], [{"id": "x", "title": "Нет призов", "prizes": []}],
+                [{"id": "dup", "title": "A", "prizes": [{"kind": "coins", "amount": 1}]},
+                 {"id": "dup", "title": "B", "prizes": [{"kind": "coins", "amount": 1}]}],
+                [{"id": "zero", "title": "Ноль", "prizes": [{"kind": "coins", "amount": 0}]}]):
+        assert client.post("/api/launcher/panel/cases", json={"cases": bad},
+                           headers=headers).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Косметика: каталог, загрузка картинки, покупка
+# ---------------------------------------------------------------------------
+
+# Маленький валидный PNG (заголовок + мусор) — нам важна проверка сигнатуры.
+TEST_PNG_BASE64 = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 24).decode()
+
+
+def test_cosmetics_admin_crud_and_buy(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    created = client.post(
+        "/api/launcher/panel/cosmetics",
+        json={"id": "phoenix", "kind": "avatar", "title": "Феникс", "price": 100,
+              "rarity": "epic", "image": TEST_PNG_BASE64},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    item = created.json()["item"]
+    assert item["itemKey"] == "avatar:phoenix"
+    assert item["imageUrl"].endswith("/cosmetics/phoenix.png")
+    # Картинка реально легла в каталог.
+    assert os.path.isfile(os.path.join(admin_panel.COSMETICS_DIR, "phoenix.png"))
+
+    listing = client.get("/api/launcher/panel/cosmetics", headers=headers).json()
+    assert [i["id"] for i in listing["items"]] == ["phoenix"]
+
+    # Не-PNG и мусор отклоняются.
+    assert client.post("/api/launcher/panel/cosmetics",
+                       json={"id": "bad1", "kind": "frame", "title": "X", "image": "not-base64!!"},
+                       headers=headers).status_code in (400, 422)
+    junk = base64.b64encode(b"GIF89a!!!!").decode()
+    assert client.post("/api/launcher/panel/cosmetics",
+                       json={"id": "bad2", "kind": "frame", "title": "X", "image": junk},
+                       headers=headers).status_code == 400
+
+    # Игрок: каталог, нехватка монет, покупка, повторная покупка.
+    player = _register_offline(client, "Buyer", "launcher-uuid-0900")
+    ely_id = player["elyId"]
+    nick = {"x-offline-nick": "Buyer"}
+    catalog = client.get("/api/launcher/economy/cosmetics", headers=nick).json()
+    assert catalog["items"][0]["owned"] is False
+
+    too_poor = client.post("/api/launcher/economy/buy", json={"itemKey": "avatar:phoenix"},
+                           headers=nick)
+    assert too_poor.status_code == 400
+
+    client.post(f"/api/launcher/panel/players/{ely_id}/balance",
+                json={"delta": 150, "reason": "На аватарку"}, headers=headers)
+    bought = client.post("/api/launcher/economy/buy", json={"itemKey": "avatar:phoenix"},
+                         headers=nick)
+    assert bought.status_code == 200
+    assert bought.json()["coins"] == 50
+
+    again = client.post("/api/launcher/economy/buy", json={"itemKey": "avatar:phoenix"},
+                        headers=nick)
+    assert again.status_code == 409
+
+    catalog = client.get("/api/launcher/economy/cosmetics", headers=nick).json()
+    assert catalog["items"][0]["owned"] is True
+    card = client.get(f"/api/launcher/panel/players/{ely_id}", headers=headers).json()
+    assert any(entry["itemKey"] == "avatar:phoenix" for entry in card["inventory"])
+
+    #Ban блокирует покупку; удаление предмета закрывает его в каталоге.
+    client.post(f"/api/launcher/panel/players/{ely_id}/ban",
+                json={"banned": True, "reason": "Тест"}, headers=headers)
+    assert client.post("/api/launcher/economy/buy", json={"itemKey": "avatar:phoenix"},
+                       headers=nick).status_code == 403
+    client.post(f"/api/launcher/panel/players/{ely_id}/ban",
+                json={"banned": False}, headers=headers)
+
+    removed = client.delete("/api/launcher/panel/cosmetics/phoenix", headers=headers)
+    assert removed.status_code == 200
+    assert client.post("/api/launcher/economy/buy", json={"itemKey": "avatar:phoenix"},
+                       headers=nick).status_code == 404
+
+
+def test_cosmetics_endpoints_require_token(client: TestClient, db) -> None:
+    assert client.get("/api/launcher/panel/cosmetics").status_code in (401, 503)
+    assert client.get("/api/launcher/panel/cases").status_code in (401, 503)
+    assert client.post("/api/launcher/panel/2fa/enroll", json={"password": "x"}).status_code in (401, 429)
+
+
+def test_admin_ui_is_served(client: TestClient, db) -> None:
+    # Веб-панель отдаётся по обоим адресам (IP и домен — один и тот же backend).
+    for path in ("/api/launcher/panel", "/api/launcher/panel/ui"):
+        res = client.get(path)
+        assert res.status_code == 200, path
+        assert res.headers["content-type"].startswith("text/html")
+        assert "FenixCraft" in res.text
+        assert "/panel/login" in res.text

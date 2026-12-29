@@ -13,6 +13,13 @@ services:
       - TWITCH_CLIENT_SECRET=${TWITCH_CLIENT_SECRET:-}
       - TWITCH_CHANNEL=${TWITCH_CHANNEL:-bloodrayt}
       - THEME_EDITOR_PASSWORD_FILE=/app/theme_editor_password.txt
+      # Пароль админ-панели и серверной экономики (отдельный от редактора тем).
+      - ADMIN_PASSWORD_FILE=/app/admin_password.txt
+      # Монеты за ежедневный вход и пауза между выдачами (секунды).
+      - DAILY_COINS=${DAILY_COINS:-250}
+      - DAILY_COOLDOWN_SECONDS=${DAILY_COOLDOWN_SECONDS:-86400}
+      # Ключи проверки JWT Ely.by (по умолчанию официальный адрес authserver).
+      - ELY_JWKS_URI=${ELY_JWKS_URI:-https://authserver.ely.by/.well-known/jwks.json}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - GITHUB_REPO=${GITHUB_REPO:-BloodRayT/launcher}
       - GITHUB_BRANCH=${GITHUB_BRANCH:-main}
@@ -41,6 +48,8 @@ services:
       - ./catalog:/app/catalog:ro
       # Пароль редактора тем: файл редактируется на сервере, контейнер читает его только на чтение.
       - ./theme_editor_password.txt:/app/theme_editor_password.txt:ro
+      # Пароль админ-панели: так же создаётся на сервере, только на чтение.
+      - ./admin_password.txt:/app/admin_password.txt:ro
       - ./data:/app/data
       # Копия установщика лаунчера: сервер скачивает её с GitHub сам.
       - ./updates:/app/updates
