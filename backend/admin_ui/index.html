@@ -236,6 +236,7 @@ main.content { flex: 1; padding: 26px 30px; max-width: 1180px; min-width: 0; mar
     <button class="tab" data-tab="promo">🏷 Промокоды</button>
     <button class="tab" data-tab="cases">🎁 Кейсы</button>
     <button class="tab" data-tab="cosmetics">🖼 Косметика</button>
+    <button class="tab" data-tab="themes">🎨 Темы</button>
     <button class="tab" data-tab="news">📰 Новости</button>
     <button class="tab" data-tab="feedback">✉ Обращения</button>
     <button class="tab" data-tab="admins" id="tabAdmins" style="display:none">👤 Админы</button>
@@ -443,6 +444,7 @@ const TABS = {
   promo: { title: "Промокоды", render: renderPromo },
   cases: { title: "Кейсы", render: renderCases },
   cosmetics: { title: "Косметика", render: renderCosmetics },
+  themes: { title: "Темы лаунчера", render: renderThemes },
   news: { title: "Новости и объявления", render: renderNews },
   feedback: { title: "Обращения игроков", render: renderFeedback },
   admins: { title: "Администраторы", render: renderAdmins },
@@ -716,6 +718,21 @@ async function renderCoins() {
     || `<tr><td colspan="6" class="muted">Транзакций нет</td></tr>`;
   $("#tabBody").innerHTML = `
     <div class="panel glass">
+      <h3>🪙 Выдать монеты вручную</h3>
+      <form class="form-grid" onsubmit="grantCoins(event)">
+        <label>Игрок (ник или id)
+          <input id="cgTarget" list="cgPlayers" placeholder="Nick или ely-id" required autocomplete="off">
+          <datalist id="cgPlayers"></datalist></label>
+        <label>Операция<select id="cgOp">
+          <option value="grant">Выдать (+)</option>
+          <option value="take">Снять (−)</option></select></label>
+        <label>Сумма<input id="cgAmount" type="number" min="1" value="100" required></label>
+        <label>Причина<input id="cgReason" placeholder="награда, компенсация…" required minlength="3" maxlength="200"></label>
+        <label>&nbsp;<button class="btn-primary" type="submit">Применить</button></label>
+      </form>
+      <p class="muted small">Игрока можно найти по нику или launcher id; подсказки подтягиваются при вводе.</p>
+    </div>
+    <div class="panel glass">
       <form class="row" onsubmit="event.preventDefault(); coinsQuery=$('#cq').value; switchTab('coins');">
         <input id="cq" class="grow" placeholder="Поиск по нику или причине…" value="${esc(coinsQuery)}">
         <button class="btn-primary">Найти</button>
@@ -724,6 +741,45 @@ async function renderCoins() {
     <div class="panel glass">
       <table><tr><th>Когда</th><th>Игрок</th><th>Тип</th><th>Кол-во</th><th>Причина</th><th>Кто</th></tr>${rows}</table>
     </div>`;
+  cgSuggest();
+}
+
+/* Подсказки игроков для выдачи монет: подтягиваем по вводу (ник или id). */
+let cgTimer = null;
+function cgSuggest() {
+  const input = $("#cgTarget");
+  if (!input) return;
+  input.addEventListener("input", () => {
+    clearTimeout(cgTimer);
+    cgTimer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) return;
+      try {
+        const data = await api(`/panel/players?q=${encodeURIComponent(q)}&limit=10`);
+        const list = $("#cgPlayers");
+        if (!list) return;
+        list.innerHTML = data.players.map((p) =>
+          `<option value="${esc(p.ely_id)}">${esc(p.username || p.ely_id)}</option>`).join("");
+      } catch { /* подсказки необязательны */ }
+    }, 250);
+  });
+}
+
+async function grantCoins(e) {
+  e.preventDefault();
+  const op = $("#cgOp").value;
+  const amount = parseInt($("#cgAmount").value, 10) || 0;
+  if (!amount) return toast("Сумма должна быть больше нуля.", "err");
+  const body = {
+    target: $("#cgTarget").value.trim(),
+    amount: op === "take" ? -amount : amount,
+    reason: $("#cgReason").value.trim(),
+  };
+  try {
+    const r = await api("/panel/coins/grant", { method: "POST", body });
+    toast(`${r.username || r.elyId}: баланс ${r.coins} 🪙`);
+    switchTab("coins");
+  } catch (err) { toast(err.message, "err"); }
 }
 
 /* ------------------------------ Промокоды ------------------------------ */
@@ -872,11 +928,16 @@ async function saveCases() {
 /* ------------------------------ Косметика ------------------------------ */
 
 let cosCache = {};
+let cosFilter = "all";
+const COS_KINDS = { avatar: "аватарки", background: "фоны", frame: "рамки", icon: "значки" };
+const COS_KIND_ICONS = { avatar: "🖼", background: "🏞", frame: "🔲", icon: "🎖" };
 
 async function renderCosmetics() {
   const data = await api("/panel/cosmetics");
   cosCache = {};
-  const cards = data.items.map((it) => {
+  const all = data.items;
+  const items = cosFilter === "all" ? all : all.filter((it) => it.kind === cosFilter);
+  const cards = items.map((it) => {
     cosCache[it.id] = it;
     return `
     <div class="cos-card glass">
@@ -884,20 +945,29 @@ async function renderCosmetics() {
         ? `<img class="thumb" src="${esc(it.imageUrl)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;thumb missing&quot;>🖼</div>'">`
         : `<div class="thumb missing">🖼</div>`}
       <div class="t">${esc(it.title)}</div>
-      <div class="small muted">${esc(it.kind)} · <span class="badge ${esc(it.rarity)}">${esc(it.rarity)}</span> · ${it.price} 🪙</div>
+      <div class="small muted">${esc(COS_KINDS[it.kind] || it.kind)} · <span class="badge ${esc(it.rarity)}">${esc(it.rarity)}</span> · ${it.price} 🪙</div>
       <div class="row" style="justify-content:center;margin-top:8px">
         <button class="btn-sm btn-ghost" onclick="editCosmeticById('${esc(it.id)}')">Изменить</button>
         <button class="btn-sm btn-danger" onclick="delCosmetic('${esc(it.id)}')">✕</button>
       </div>
     </div>`;
-  }).join("") || "<p class='muted'>Каталог пуст — добавьте первую аватарку или фон.</p>";
+  }).join("") || "<p class='muted'>В этой категории пока пусто — добавьте предмет или переключите категорию.</p>";
+
+  const chip = (key, label) =>
+    `<button class="btn-sm ${cosFilter === key ? "btn-primary" : "btn-ghost"}" onclick="cosFilter='${key}';renderCosmetics();">${label}</button>`;
+  const count = (kind) => all.filter((it) => it.kind === kind).length;
+  const chips = ["all", ...Object.keys(COS_KINDS)].map((key) =>
+    chip(key, key === "all"
+      ? `Все · ${all.length}`
+      : `${COS_KIND_ICONS[key]} ${COS_KINDS[key]} · ${count(key)}`)).join("");
 
   $("#tabBody").innerHTML = `
     <div class="panel glass">
       <div class="row">
         <button class="btn-primary" onclick="editCosmetic(null)">+ Добавить предмет</button>
-        <span class="muted small">Аватарки, фоны и рамки для профиля. Картинка — PNG до 512 КБ.</span>
+        <span class="muted small">Аватарки, фоны, рамки и значки для профиля. Картинка — PNG до 512 КБ.</span>
       </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap">${chips}</div>
     </div>
     <div class="cos-grid">${cards}</div>`;
 }
@@ -905,17 +975,18 @@ async function renderCosmetics() {
 function editCosmeticById(id) { editCosmetic(cosCache[id] || null); }
 
 function editCosmetic(item) {
-  const it = item || { id: "", kind: "avatar", title: "", price: 100, rarity: "common", image: "" };
+  const it = item || { id: "", kind: cosFilter === "all" ? "avatar" : cosFilter, title: "", price: 100, rarity: "common", image: "" };
   openModal(`
     <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
     <h3>${item ? "Изменить" : "Новый"} предмет</h3>
     <form class="form-grid" onsubmit="saveCosmetic(event, ${item ? "true" : "false"})">
       <label>id (латиница, -/_)
         <input id="csId" value="${esc(it.id)}" ${item ? "disabled" : ""} required pattern="[a-z0-9][a-z0-9_-]{1,31}"></label>
-      <label>Тип<select id="csKind">
-        <option value="avatar" ${it.kind === "avatar" ? "selected" : ""}>аватарка</option>
-        <option value="background" ${it.kind === "background" ? "selected" : ""}>фон</option>
-        <option value="frame" ${it.kind === "frame" ? "selected" : ""}>рамка</option></select></label>
+      <label>Категория<select id="csKind">
+        <option value="avatar" ${it.kind === "avatar" ? "selected" : ""}>🖼 аватарка</option>
+        <option value="background" ${it.kind === "background" ? "selected" : ""}>🏞 фон профиля</option>
+        <option value="frame" ${it.kind === "frame" ? "selected" : ""}>🔲 рамка аватара</option>
+        <option value="icon" ${it.kind === "icon" ? "selected" : ""}>🎖 значок</option></select></label>
       <label>Название<input id="csTitle" value="${esc(it.title)}" required maxlength="60"></label>
       <label>Цена (FT coins)<input id="csPrice" type="number" min="0" value="${it.price}"></label>
       <label>Редкость<select id="csRarity">
@@ -969,6 +1040,96 @@ async function saveCosmetic(e, isEdit) {
 async function delCosmetic(id) {
   if (!confirm(`Удалить «${id}» из каталога?`)) return;
   try { await api(`/panel/cosmetics/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Удалено."); switchTab("cosmetics"); }
+  catch (err) { toast(err.message, "err"); }
+}
+
+/* ------------------------------ Тестовое окно «Темы лаунчера» ------------------------------ */
+
+let themesCache = {};
+
+async function renderThemes() {
+  const data = await api("/panel/themes");
+  themesCache = {};
+  const rows = data.themes.map((t) => {
+    themesCache[t.id] = t;
+    return `<tr>
+      <td class="mono"><b>${esc(t.id)}</b></td>
+      <td>${esc(t.name)}</td>
+      <td><span class="badge">${esc(t.base)}</span></td>
+      <td class="muted small">${(t.size / 1024).toFixed(1)} КБ</td>
+      <td class="muted small">${fmtTime(t.updatedAt)}</td>
+      <td><button class="btn-sm btn-danger" onclick="delTheme('${esc(t.id)}')">✕</button></td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="muted">Тем пока нет — загрузите первую.</td></tr>`;
+
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <h3>🧪 Загрузка темы (тестовое окно)</h3>
+      <p class="muted small">Темы меняют только оформление лаунчера и не влияют на его функционал.
+      Продажа тем в магазине появится позже. Тема — JSON-файл, который лаунчер скачивает при запуске.</p>
+      <form class="form-grid" onsubmit="uploadTheme(event)">
+        <label>Файл темы (.json)
+          <input type="file" id="thFile" accept="application/json,.json" required></label>
+        <label>&nbsp;<button class="btn-primary" type="submit">Загрузить из файла</button></label>
+      </form>
+      <details style="margin-top:10px">
+        <summary class="muted small" style="cursor:pointer">Или собрать тему вручную</summary>
+        <form class="form-grid" onsubmit="uploadThemeManual(event)" style="margin-top:8px">
+          <label>id темы (латиница, -)<input id="thId" required pattern="[a-z0-9][a-z0-9-]{1,47}" placeholder="my-theme"></label>
+          <label>Название<input id="thName" maxlength="48" placeholder="Моя тема"></label>
+          <label>База<select id="thBase">
+            ${data.bases.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join("")}</select></label>
+          <label class="wide">Остальные поля темы (JSON)
+            <textarea id="thExtra" rows="6" placeholder='{"colors": {"accent": "#ff8a1e"}}'></textarea></label>
+          <div class="wide"><button class="btn-primary" type="submit">Сохранить тему</button></div>
+        </form>
+      </details>
+    </div>
+    <div class="panel glass">
+      <table><tr><th>id</th><th>Название</th><th>База</th><th>Размер</th><th>Обновлена</th><th></th></tr>${rows}</table>
+    </div>`;
+}
+
+async function uploadTheme(e) {
+  e.preventDefault();
+  const file = $("#thFile").files && $("#thFile").files[0];
+  if (!file) return;
+  let theme;
+  try {
+    theme = JSON.parse(await file.text());
+  } catch {
+    return toast("Файл — некорректный JSON.", "err");
+  }
+  if (!theme || typeof theme !== "object" || Array.isArray(theme)) {
+    return toast("Тема должна быть JSON-объектом.", "err");
+  }
+  try {
+    const r = await api("/panel/themes", { method: "POST", body: { themes: [theme] } });
+    toast(`Тема ${r.saved.join(", ")} сохранена.`);
+    switchTab("themes");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function uploadThemeManual(e) {
+  e.preventDefault();
+  let extra = {};
+  const raw = $("#thExtra").value.trim();
+  if (raw) {
+    try { extra = JSON.parse(raw); } catch { return toast("Поля темы — некорректный JSON.", "err"); }
+    if (!extra || typeof extra !== "object" || Array.isArray(extra)) {
+      return toast("Поля темы должны быть JSON-объектом.", "err");
+    }
+  }
+  const theme = { ...extra, id: $("#thId").value.trim(), name: $("#thName").value.trim(), base: $("#thBase").value };
+  try {
+    const r = await api("/panel/themes", { method: "POST", body: { themes: [theme] } });
+    toast(`Тема ${r.saved.join(", ")} сохранена.`);
+    switchTab("themes");
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function delTheme(id) {
+  if (!confirm(`Удалить тему «${id}»?`)) return;
+  try { await api(`/panel/themes/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Тема удалена."); switchTab("themes"); }
   catch (err) { toast(err.message, "err"); }
 }
 
@@ -1072,9 +1233,14 @@ async function delNotice(id) {
 /* ------------------------------ Обращения ------------------------------ */
 
 let fbFilter = "";
+/** id обращения -> launcher_id (для кнопки «Скопировать»). */
+let fbIds = {};
 async function renderFeedback() {
   const data = await api("/panel/feedback" + fbFilter);
-  const cards = data.feedback.map((f) => `
+  fbIds = {};
+  const cards = data.feedback.map((f) => {
+    fbIds[f.id] = f.launcher_id || "";
+    return `
     <div class="fb-card">
       <div class="row">
         <span class="badge ${f.done ? "ok" : ""}">${f.done ? "закрыто" : "открыто"}</span>
@@ -1085,13 +1251,21 @@ async function renderFeedback() {
         <div class="grow"></div>
         <button class="btn-sm btn-ghost" onclick="toggleFb(${f.id}, ${f.done ? 0 : 1})">${f.done ? "Открыть" : "Закрыть"}</button>
       </div>
+      ${f.launcher_id
+        ? `<div class="row" style="margin-top:4px">
+             <span class="muted small">ID лаунчера:</span>
+             <code class="small mono">${esc(f.launcher_id)}</code>
+             <button class="btn-sm btn-ghost" onclick="copyFbId(${f.id})">Скопировать</button>
+           </div>`
+        : ""}
       <p style="white-space:pre-wrap;margin:6px 0">${esc(f.text)}</p>
       ${f.reply ? `<p class="small" style="color:var(--ember-200);margin:4px 0">Ответ: ${esc(f.reply)}</p>` : ""}
       <form class="row" onsubmit="replyFb(event, ${f.id})">
         <input class="grow" placeholder="Ответ игроку…" maxlength="4000" value="${esc(f.reply || "")}">
         <button class="btn-sm btn-primary" type="submit">Сохранить ответ</button>
       </form>
-    </div>`).join("") || "<p class='muted'>Обращений нет.</p>";
+    </div>`;
+  }).join("") || "<p class='muted'>Обращений нет.</p>";
 
   $("#tabBody").innerHTML = `
     <div class="panel glass">
@@ -1112,9 +1286,15 @@ async function replyFb(e, id) {
   e.preventDefault();
   try {
     await api(`/panel/feedback/${id}`, { method: "POST", body: { reply: e.target.querySelector("input").value } });
-    toast("Ответ сохранён.");
+    toast("Ответ сохранён — игрок увидит его окном при запуске лаунчера.");
     switchTab("feedback");
   } catch (err) { toast(err.message, "err"); }
+}
+async function copyFbId(id) {
+  try {
+    await navigator.clipboard.writeText(fbIds[id] || "");
+    toast("ID лаунчера скопирован.");
+  } catch { toast("Не удалось скопировать.", "err"); }
 }
 
 /* ------------------------------ Администраторы ------------------------------ */

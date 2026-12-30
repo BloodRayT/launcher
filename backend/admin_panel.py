@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 import ely_auth
 import security
 import store
+import theme_editor
 import totp
 
 BASE_DIR = os.path.dirname(__file__)
@@ -55,7 +56,7 @@ ONLINE_SECONDS = 300
 MAX_DELTA = 1_000_000
 CODE_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
 COSMETIC_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
-COSMETIC_KINDS = ("avatar", "background", "frame")
+COSMETIC_KINDS = ("avatar", "background", "frame", "icon")
 COSMETIC_RARITIES = ("common", "rare", "epic", "legendary")
 MAX_COSMETIC_IMAGE_BYTES = 512 * 1024
 ROLES = ("helper", "builder", "modder", "tester", "creator", "admin")
@@ -374,7 +375,7 @@ class CasesSaveRequest(BaseModel):
 
 class CosmeticRequest(BaseModel):
     id: str = Field(max_length=32)
-    kind: str = Field(pattern="^(avatar|background|frame)$")
+    kind: str = Field(pattern="^(avatar|background|frame|icon)$")
     title: str = Field(min_length=1, max_length=60)
     price: int = Field(default=0, ge=0, le=MAX_DELTA)
     rarity: str = Field(default="common", max_length=16)
@@ -388,6 +389,13 @@ class BuyRequest(BaseModel):
 
 class BalanceRequest(BaseModel):
     delta: int = Field(ge=-MAX_DELTA, le=MAX_DELTA)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class CoinGrantRequest(BaseModel):
+    """Ручная выдача/снятие монет со вкладки «Монеты»: цель — ник или launcher id."""
+    target: str = Field(min_length=2, max_length=64)
+    amount: int = Field(ge=-MAX_DELTA, le=MAX_DELTA)
     reason: str = Field(min_length=3, max_length=200)
 
 
@@ -446,6 +454,7 @@ class FeedbackRequest(BaseModel):
     text: str = Field(min_length=3, max_length=4000)
     contact: str = Field(default="", max_length=120)
     username: str = Field(default="", max_length=32)
+    launcherId: str = Field(default="", max_length=64)
 
 
 class FeedbackUpdateRequest(BaseModel):
@@ -801,6 +810,34 @@ def panel_balance(ely_id: str, payload: BalanceRequest, _: None = Depends(requir
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
     return {"success": True, "coins": coins}
+
+
+@panel_router.post("/coins/grant")
+def panel_coins_grant(payload: CoinGrantRequest, _: None = Depends(require_admin)):
+    """Ручная выдача монет игроку с вкладки «Монеты»: цель — ник или launcher id."""
+    target = payload.target.strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Укажите ник или id игрока.")
+    if payload.amount == 0:
+        raise HTTPException(status_code=400, detail="Сумма должна отличаться от нуля.")
+    with store.connect() as conn:
+        player = store.get_player(conn, target)
+        if player is None:
+            player = store.player_by_name(conn, target)
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден.")
+        try:
+            coins = store.adjust_coins(
+                conn, player["ely_id"], payload.amount, "admin", payload.reason, actor="admin"
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "success": True,
+        "elyId": player["ely_id"],
+        "username": player.get("username", ""),
+        "coins": coins,
+    }
 
 
 @panel_router.post("/players/{ely_id}/gift")
@@ -1161,6 +1198,40 @@ def panel_cosmetic_delete(item_id: str, _: None = Depends(require_admin)):
     try:
         os.remove(os.path.join(COSMETICS_DIR, f"{item_id}.png"))
     except OSError:
+        pass
+    return {"success": True}
+
+
+# --- Тестовое окно «Темы лаунчера»: то же хранилище, что и у theme_editor,
+# но под авторизацией админ-панели. Темы — только оформление, на функционал
+# лаунчера не влияют; продажа тем в магазине появится позже.
+
+
+class ThemeSaveRequest(BaseModel):
+    themes: list[dict] = Field(default_factory=list, max_length=theme_editor.MAX_THEMES)
+
+
+@panel_router.get("/themes")
+def panel_themes_list(_: None = Depends(require_admin)):
+    return {"themes": theme_editor._theme_index(), "bases": list(theme_editor.EDITABLE_BASES)}
+
+
+@panel_router.post("/themes")
+def panel_themes_save(payload: ThemeSaveRequest, _: None = Depends(require_admin)):
+    checked = theme_editor._validate_themes(payload.themes)
+    for theme in checked:
+        theme_editor._write_theme(theme)
+    return {"success": True, "saved": [theme["id"] for theme in checked]}
+
+
+@panel_router.delete("/themes/{theme_id}")
+def panel_theme_delete(theme_id: str, _: None = Depends(require_admin)):
+    theme_id = theme_id.strip().lower()
+    if not theme_editor.THEME_ID.fullmatch(theme_id) or theme_id == "emerald":
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор темы.")
+    try:
+        os.remove(theme_editor._theme_path(theme_id))
+    except FileNotFoundError:
         pass
     return {"success": True}
 
@@ -1575,9 +1646,16 @@ def public_feedback(payload: FeedbackRequest, request: Request):
         ely_id, username = ident["elyId"], ident["username"]
     except HTTPException:
         pass
+    # Launcher-ID установки (UUID из launcher_identity.json): пустой или невалидный — отбрасываем.
+    launcher_id = payload.launcherId.strip()
+    if not (8 <= len(launcher_id) <= 64 and all(
+            c.isascii() and (c.isalnum() or c in "-_") for c in launcher_id)):
+        launcher_id = ""
     with store.connect() as conn:
         conn.execute(
-            "INSERT INTO feedback(ely_id, username, kind, text, contact, created) VALUES(?,?,?,?,?,?)",
-            (ely_id, username[:32], payload.kind, payload.text, payload.contact, store.now()),
+            "INSERT INTO feedback(ely_id, username, launcher_id, kind, text, contact, created) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (ely_id, username[:32], launcher_id, payload.kind, payload.text,
+             payload.contact, store.now()),
         )
     return {"success": True}

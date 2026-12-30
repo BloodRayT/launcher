@@ -271,6 +271,104 @@ def test_admin_balance_gift_and_transaction_log(client: TestClient, db) -> None:
     assert "admin" in kinds and "gift" in kinds
 
 
+def test_panel_coins_grant_manual(client: TestClient, db) -> None:
+    """Ручная выдача монет с вкладки «Монеты»: по нику и по launcher id."""
+    player = _register_offline(client, "GrantMe", "launcher-uuid-0310")
+    ely_id = player["elyId"]
+    headers = {"authorization": f"Bearer {_admin_token(client)}"}
+
+    by_nick = client.post("/api/launcher/panel/coins/grant",
+                          json={"target": "GrantMe", "amount": 700, "reason": "За конкурс"},
+                          headers=headers)
+    assert by_nick.status_code == 200
+    assert by_nick.json()["coins"] == 700
+    assert by_nick.json()["username"] == "GrantMe"
+
+    # По launcher id, снятие части суммы.
+    take = client.post("/api/launcher/panel/coins/grant",
+                       json={"target": ely_id, "amount": -200, "reason": "Комиссия"},
+                       headers=headers)
+    assert take.status_code == 200
+    assert take.json()["coins"] == 500
+
+    # Ноль и неизвестный игрок отклоняются.
+    assert client.post("/api/launcher/panel/coins/grant",
+                       json={"target": "GrantMe", "amount": 0, "reason": "Проверка"},
+                       headers=headers).status_code == 400
+    assert client.post("/api/launcher/panel/coins/grant",
+                       json={"target": "NoSuchPlayer", "amount": 10, "reason": "Проверка"},
+                       headers=headers).status_code == 404
+
+    # Снятие больше баланса — отказ.
+    assert client.post("/api/launcher/panel/coins/grant",
+                       json={"target": "GrantMe", "amount": -9999, "reason": "Проверка"},
+                       headers=headers).status_code == 400
+
+    # Транзакция вида «admin» с указанием автора.
+    card = client.get(f"/api/launcher/panel/players/{ely_id}", headers=headers).json()
+    admin_tx = [t for t in card["transactions"] if t["kind"] == "admin"]
+    assert admin_tx and admin_tx[0]["actor"] == "admin"
+
+
+def test_cosmetics_icon_kind(client: TestClient, db, admin_token: str) -> None:
+    """Категория «значок» (icon) принимается админкой и видна в каталоге."""
+    headers = {"authorization": f"Bearer {admin_token}"}
+    created = client.post(
+        "/api/launcher/panel/cosmetics",
+        json={"id": "test-badge", "kind": "icon", "title": "Тестовый значок",
+              "price": 1000, "rarity": "rare", "image": TEST_PNG_BASE64},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    assert created.json()["item"]["itemKey"] == "icon:test-badge"
+
+    listing = client.get("/api/launcher/panel/cosmetics", headers=headers).json()
+    assert "icon" in listing["kinds"]
+    assert any(i["id"] == "test-badge" and i["kind"] == "icon" for i in listing["items"])
+
+    # Неизвестная категория отклоняется.
+    assert client.post(
+        "/api/launcher/panel/cosmetics",
+        json={"id": "bad-kind-1", "kind": "cape", "title": "X", "image": TEST_PNG_BASE64},
+        headers=headers,
+    ).status_code == 422
+
+    client.delete("/api/launcher/panel/cosmetics/test-badge", headers=headers)
+
+
+def test_themes_panel_upload_list_delete(client: TestClient, db, admin_token: str) -> None:
+    """Тестовое окно «Темы»: загрузка, список, публичная выдача, удаление."""
+    headers = {"authorization": f"Bearer {admin_token}"}
+    listing = client.get("/api/launcher/panel/themes", headers=headers).json()
+    assert listing["bases"], "Базы тем не настроены"
+
+    theme = {"id": "panel-test-theme", "name": "Тест панели", "base": "copper",
+             "colors": {"accent": "#ff8a1e"}}
+    saved = client.post("/api/launcher/panel/themes", json={"themes": [theme]}, headers=headers)
+    try:
+        assert saved.status_code == 200
+        assert saved.json()["saved"] == ["panel-test-theme"]
+
+        # Тема видна в публичном списке, который скачивает лаунчер.
+        public = client.get("/api/launcher/themes").json()
+        assert any(t["id"] == "panel-test-theme" for t in public["themes"])
+
+        # Неверная база отклоняется.
+        bad = client.post("/api/launcher/panel/themes",
+                          json={"themes": [{"id": "bad-theme-x", "base": "nope"}]},
+                          headers=headers)
+        assert bad.status_code == 400
+
+        # Удаление убирает тему из индекса.
+        removed = client.delete("/api/launcher/panel/themes/panel-test-theme", headers=headers)
+        assert removed.status_code == 200
+        public = client.get("/api/launcher/themes").json()
+        assert not any(t["id"] == "panel-test-theme" for t in public["themes"])
+    finally:
+        client.delete("/api/launcher/panel/themes/panel-test-theme", headers=headers)
+        client.delete("/api/launcher/panel/themes/bad-theme-x", headers=headers)
+
+
 def test_promo_code_flow(client: TestClient, db) -> None:
     _register_offline(client, "PromoUser", "launcher-uuid-0400")
     headers = {"authorization": f"Bearer {_admin_token(client)}"}
@@ -667,3 +765,51 @@ def test_admin_ui_is_served(client: TestClient, db) -> None:
         assert res.headers["content-type"].startswith("text/html")
         assert "FenixCraft" in res.text
         assert "/panel/login" in res.text
+
+
+# ---------------------------------------------------------------------------
+# Обращения игроков: тикет из лаунчера → панель → ответ игроку
+# ---------------------------------------------------------------------------
+
+
+def test_feedback_ticket_roundtrip(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    _register_offline(client, "TicketNick", "launcher-uuid-1000")
+    nick = {"x-offline-nick": "TicketNick"}
+
+    # Игрок отправляет тикет из лаунчера (с launcherId установки).
+    sent = client.post(
+        "/api/launcher/feedback",
+        json={"kind": "bug", "text": "Не запускается игра", "launcherId": "launcher-uuid-1000"},
+        headers=nick,
+    )
+    assert sent.status_code == 200
+
+    # В панели тикет виден с ником и launcher-ID.
+    listing = client.get("/api/launcher/panel/feedback", headers=headers).json()
+    assert len(listing["feedback"]) == 1
+    ticket = listing["feedback"][0]
+    assert ticket["username"] == "TicketNick"
+    assert ticket["launcher_id"] == "launcher-uuid-1000"
+    assert ticket["kind"] == "bug"
+    assert ticket["done"] == 0 and ticket["reply"] == ""
+
+    # Админ отвечает — ответ доходит до игрока (/economy/feedback/mine).
+    replied = client.post(f"/api/launcher/panel/feedback/{ticket['id']}",
+                          json={"reply": "Скоро починим"}, headers=headers)
+    assert replied.status_code == 200
+    mine = client.get("/api/launcher/economy/feedback/mine", headers=nick).json()
+    assert mine["feedback"][0]["reply"] == "Скоро починим"
+
+
+def test_feedback_rejects_bad_launcher_id(client: TestClient, db) -> None:
+    # Невалидный launcherId не ломает тикет — просто не сохраняется.
+    sent = client.post(
+        "/api/launcher/feedback",
+        json={"text": "Пропал скин", "launcherId": "<script>x"},
+        headers={"x-offline-nick": "AnonNick"},
+    )
+    assert sent.status_code == 200
+    # Слишком короткий текст отклоняется моделью.
+    assert client.post("/api/launcher/feedback",
+                       json={"text": "я"}, headers={"x-offline-nick": "AnonNick"}).status_code == 422

@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS feedback(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ely_id TEXT NOT NULL DEFAULT '',
   username TEXT NOT NULL DEFAULT '',
+  launcher_id TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL DEFAULT 'other',
   text TEXT NOT NULL,
   contact TEXT NOT NULL DEFAULT '',
@@ -163,6 +164,9 @@ def init() -> None:
             conn.execute("ALTER TABLE players ADD COLUMN launcher_id TEXT NOT NULL DEFAULT ''")
         if "ban_expires" not in columns:
             conn.execute("ALTER TABLE players ADD COLUMN ban_expires INTEGER NOT NULL DEFAULT 0")
+        fb_columns = {row["name"] for row in conn.execute("PRAGMA table_info(feedback)")}
+        if "launcher_id" not in fb_columns:
+            conn.execute("ALTER TABLE feedback ADD COLUMN launcher_id TEXT NOT NULL DEFAULT ''")
 
 
 def get_player(conn: sqlite3.Connection, ely_id: str) -> dict | None:
