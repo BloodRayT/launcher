@@ -3,8 +3,9 @@
 Две половины в одном модуле, потому что они работают с одной базой:
 
 - `/api/launcher/panel/...` — управление для админ-панели (веб-интерфейс
-  `admin_ui/` и лаунчер v2): вход по паролю ADMIN_PASSWORD_FILE, токен HMAC
-  на 12 часов (смена пароля гасит старые токены — как в редакторе тем).
+  `admin_ui/` и лаунчер v2): вход по паролю ADMIN_PASSWORD_FILE (главный
+  админ) или по логину+паролю доп. учётки; серверная сессия на 12 часов
+  (смена пароля, выключение или удаление учётки гасят её сессии).
 - `/api/launcher/admin/...` — контракт лаунчера v2 (`core/admin.rs`): онлайн,
   объявления, роли, новости. Тоже под токеном админа.
 - `/api/launcher/economy/...` — экономика игрока: личность проверяется по
@@ -16,10 +17,12 @@ import base64
 import binascii
 import hashlib
 import hmac
+import io
 import json
 import os
 import random
 import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -126,18 +129,85 @@ def _sign(password: str, expires: int) -> str:
     return hmac.new(password.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
-def _make_token(password: str) -> tuple:
-    expires = int(time.time()) + TOKEN_TTL_SECONDS
-    return f"{expires}.{_sign(password, expires)}", expires
+# ---------------------------------------------------------------------------
+# Пароли дополнительных администраторов (PBKDF2) и серверные сессии
+# ---------------------------------------------------------------------------
+
+PBKDF2_ROUNDS = 120_000
 
 
-def _token_valid(token: str, password: str) -> bool:
-    expires_raw, _, signature = token.partition(".")
-    if not expires_raw.isdigit() or not signature:
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ROUNDS)
+    return f"pbkdf2${salt}${digest.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    scheme, _, rest = stored.partition("$")
+    salt, _, digest = rest.partition("$")
+    if scheme != "pbkdf2" or not salt or not digest:
         return False
-    if int(expires_raw) < time.time():
+    try:
+        calc = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ROUNDS)
+    except ValueError:
         return False
-    return hmac.compare_digest(_sign(password, int(expires_raw)), signature)
+    return hmac.compare_digest(calc.hex(), digest)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _sweep_sessions(conn) -> None:
+    conn.execute("DELETE FROM admin_sessions WHERE expires <= ?", (int(time.time()),))
+
+
+def _create_session(subject: str, expires: int, pass_hash: str = "", master_sig: str = "") -> str:
+    token = secrets.token_urlsafe(32)
+    with store.connect() as conn:
+        _sweep_sessions(conn)
+        conn.execute(
+            "INSERT INTO admin_sessions(token_hash, subject, pass_hash, master_sig, created, expires)"
+            " VALUES(?, ?, ?, ?, ?, ?)",
+            (_token_hash(token), subject, pass_hash, master_sig, store.now(), expires),
+        )
+    return token
+
+
+def _kill_sessions(subject: str) -> None:
+    """Гасит сессии учётки: смена пароля, выключение и удаление админа."""
+    with store.connect() as conn:
+        conn.execute("DELETE FROM admin_sessions WHERE subject = ?", (subject,))
+
+
+def _session_identity(token: str):
+    """Сессия -> {"subject", "login"} или None.
+
+    Сессия гасится, если истекла, сменился пароль главного администратора
+    (сверка подписи), сменился/выключен/удалён пароль доп. администратора.
+    """
+    if not token:
+        return None
+    with store.connect() as conn:
+        _sweep_sessions(conn)
+        row = conn.execute(
+            "SELECT subject, pass_hash, master_sig, expires FROM admin_sessions WHERE token_hash = ?",
+            (_token_hash(token),),
+        ).fetchone()
+        if not row or row["expires"] <= int(time.time()):
+            return None
+        subject = row["subject"]
+        if subject == "master":
+            password = _read_password()
+            if not password or not hmac.compare_digest(row["master_sig"], _sign(password, row["expires"])):
+                return None
+            return {"subject": "master", "login": "master"}
+        user = conn.execute(
+            "SELECT login, pass_hash, active FROM admin_users WHERE id = ?", (subject[1:],)
+        ).fetchone()
+        if not user or not user["active"] or not hmac.compare_digest(user["pass_hash"], row["pass_hash"]):
+            return None
+        return {"subject": subject, "login": user["login"]}
 
 
 def _allow_login(address: str) -> bool:
@@ -154,16 +224,29 @@ def _allow_login(address: str) -> bool:
     return True
 
 
-def require_admin(request: Request) -> None:
-    """Зависимость FastAPI: пускать только с действующим токеном админа."""
+def _admin_token_from(request: Request) -> str:
     header = request.headers.get("authorization", "")
     token = header[7:].strip() if header.lower().startswith("bearer ") else ""
-    token = token or request.headers.get("x-admin-token", "").strip()
-    password = _read_password()
-    if not password:
+    return token or request.headers.get("x-admin-token", "").strip()
+
+
+def require_admin(request: Request) -> dict:
+    """Зависимость FastAPI: пускать только с действующей сессией админа.
+
+    Возвращает личность {"subject": "master" | "u<id>", "login": ...}.
+    """
+    if not _read_password():
         raise HTTPException(status_code=503, detail="Пароль админ-панели не задан на сервере.")
-    if not token or not _token_valid(token, password):
+    identity = _session_identity(_admin_token_from(request))
+    if not identity:
         raise HTTPException(status_code=401, detail="Сессия истекла — введите пароль заново.")
+    return identity
+
+
+def _require_master(identity: dict) -> None:
+    """Управление учётками админов — только главному администратору."""
+    if identity["subject"] != "master":
+        raise HTTPException(status_code=403, detail="Доступно только главному администратору.")
 
 
 def _client_address(request: Request) -> str:
@@ -247,6 +330,25 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=256)
     # Код 2FA (6 цифр); обязателен, если секрет настроен на сервере.
     code: str = Field(default="", max_length=16)
+    # Логин доп. администратора; пусто — вход под главным паролем (ADMIN_PASSWORD_FILE).
+    login: str = Field(default="", max_length=64)
+
+
+class AdminUserCreateRequest(BaseModel):
+    login: str = Field(min_length=3, max_length=32, pattern="^[a-z0-9_.-]+$")
+    password: str = Field(min_length=10, max_length=256)
+
+
+class AdminUserPasswordRequest(BaseModel):
+    password: str = Field(min_length=10, max_length=256)
+
+
+class AdminUserActiveRequest(BaseModel):
+    active: bool
+
+
+class TwoFaQrRequest(BaseModel):
+    secret: str = Field(max_length=64)
 
 
 class TwoFaConfirmRequest(BaseModel):
@@ -369,8 +471,18 @@ def panel_login(payload: LoginRequest, request: Request):
     password = _read_password()
     if not password:
         raise HTTPException(status_code=503, detail="Пароль админ-панели не задан на сервере.")
-    if not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
-        raise HTTPException(status_code=401, detail="Неверный пароль.")
+    login = (payload.login or "").strip().lower()
+    if login:
+        # Доп. администратор: свой логин и пароль (хэш в БД), 2FA — общая серверная.
+        with store.connect() as conn:
+            user = conn.execute("SELECT * FROM admin_users WHERE login = ?", (login,)).fetchone()
+        if not user or not user["active"] or not _verify_password(payload.password, user["pass_hash"]):
+            raise HTTPException(status_code=401, detail="Неверный логин или пароль.")
+        subject, pass_hash = f"u{user['id']}", user["pass_hash"]
+    else:
+        if not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
+            raise HTTPException(status_code=401, detail="Неверный пароль.")
+        subject, pass_hash = "master", ""
     # Второй фактор: если секрет 2FA настроен на сервере — без кода пускаем нельзя.
     secret = totp.read_secret(TOTP_FILE)
     if secret:
@@ -379,8 +491,105 @@ def panel_login(payload: LoginRequest, request: Request):
             raise HTTPException(status_code=403, detail="Введите код из приложения-аутентификатора.")
         if not totp.verify(secret, payload.code):
             raise HTTPException(status_code=401, detail="Неверный код 2FA.")
-    token, expires = _make_token(password)
-    return {"token": token, "expiresAt": expires * 1000, "twoFa": bool(secret)}
+    expires = int(time.time()) + TOKEN_TTL_SECONDS
+    master_sig = _sign(password, expires) if subject == "master" else ""
+    token = _create_session(subject, expires, pass_hash=pass_hash, master_sig=master_sig)
+    return {
+        "token": token,
+        "expiresAt": expires * 1000,
+        "twoFa": bool(secret),
+        "subject": subject,
+        "login": "master" if subject == "master" else login,
+    }
+
+
+@panel_router.get("/me")
+def panel_me(identity: dict = Depends(require_admin)):
+    """Кто вошёл: главный администратор или логин доп. учётки."""
+    return identity
+
+
+@panel_router.post("/logout")
+def panel_logout(request: Request, _: dict = Depends(require_admin)):
+    """Убить текущую сессию (кнопка «Выйти»)."""
+    with store.connect() as conn:
+        conn.execute(
+            "DELETE FROM admin_sessions WHERE token_hash = ?", (_token_hash(_admin_token_from(request)),)
+        )
+    return {"success": True}
+
+
+# ---------------------------------------------------------------------------
+# Учётки администраторов (выдача доступа доверенным лицам) — только master
+# ---------------------------------------------------------------------------
+
+
+@panel_router.get("/admins")
+def panel_admins_list(identity: dict = Depends(require_admin)):
+    _require_master(identity)
+    with store.connect() as conn:
+        rows = conn.execute("SELECT id, login, active, created FROM admin_users ORDER BY id").fetchall()
+    return {"admins": [dict(row) for row in rows]}
+
+
+@panel_router.post("/admins")
+def panel_admins_create(payload: AdminUserCreateRequest, identity: dict = Depends(require_admin)):
+    _require_master(identity)
+    login = payload.login.strip().lower()
+    with store.connect() as conn:
+        if conn.execute("SELECT 1 FROM admin_users WHERE login = ?", (login,)).fetchone():
+            raise HTTPException(status_code=409, detail="Такой логин уже есть.")
+        conn.execute(
+            "INSERT INTO admin_users(login, pass_hash, active, created) VALUES(?, ?, 1, ?)",
+            (login, _hash_password(payload.password), store.now()),
+        )
+        row = conn.execute(
+            "SELECT id, login, active, created FROM admin_users WHERE login = ?", (login,)
+        ).fetchone()
+    return {"success": True, "admin": dict(row)}
+
+
+@panel_router.post("/admins/{user_id}/password")
+def panel_admins_password(
+    user_id: int, payload: AdminUserPasswordRequest, identity: dict = Depends(require_admin)
+):
+    _require_master(identity)
+    with store.connect() as conn:
+        if not conn.execute("SELECT 1 FROM admin_users WHERE id = ?", (user_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Администратор не найден.")
+        conn.execute(
+            "UPDATE admin_users SET pass_hash = ? WHERE id = ?",
+            (_hash_password(payload.password), user_id),
+        )
+    _kill_sessions(f"u{user_id}")
+    return {"success": True}
+
+
+@panel_router.post("/admins/{user_id}/active")
+def panel_admins_active(
+    user_id: int, payload: AdminUserActiveRequest, identity: dict = Depends(require_admin)
+):
+    _require_master(identity)
+    with store.connect() as conn:
+        if not conn.execute("SELECT 1 FROM admin_users WHERE id = ?", (user_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Администратор не найден.")
+        conn.execute(
+            "UPDATE admin_users SET active = ? WHERE id = ?", (1 if payload.active else 0, user_id)
+        )
+    if not payload.active:
+        _kill_sessions(f"u{user_id}")
+    return {"success": True, "active": bool(payload.active)}
+
+
+@panel_router.delete("/admins/{user_id}")
+def panel_admins_delete(user_id: int, identity: dict = Depends(require_admin)):
+    _require_master(identity)
+    with store.connect() as conn:
+        if not conn.execute("SELECT 1 FROM admin_users WHERE id = ?", (user_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Администратор не найден.")
+        conn.execute("DELETE FROM admin_users WHERE id = ?", (user_id,))
+    _kill_sessions(f"u{user_id}")
+    return {"success": True}
 
 
 # ---------------------------------------------------------------------------
@@ -391,6 +600,23 @@ def panel_login(payload: LoginRequest, request: Request):
 @panel_router.get("/2fa/status")
 def panel_2fa_status(_: None = Depends(require_admin)):
     return {"enabled": bool(totp.read_secret(TOTP_FILE))}
+
+
+@panel_router.post("/2fa/qrcode")
+def panel_2fa_qrcode(payload: TwoFaQrRequest, _: None = Depends(require_admin)):
+    """QR-код для otpauth-ссылки (SVG): генерируется на сервере, без PIL."""
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
+
+    secret = payload.secret.strip().upper().replace(" ", "")
+    if not secret or not re.fullmatch(r"[A-Z2-7]{16,64}", secret):
+        raise HTTPException(status_code=400, detail="Некорректный секрет.")
+    qr = qrcode.QRCode(border=2)
+    qr.add_data(totp.otpauth_url(secret))
+    qr.make(fit=True)
+    buffer = io.BytesIO()
+    qr.make_image(image_factory=SvgPathImage).save(buffer)
+    return {"svg": buffer.getvalue().decode("utf-8")}
 
 
 @panel_router.post("/2fa/enroll")

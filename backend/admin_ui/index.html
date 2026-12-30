@@ -20,34 +20,59 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  background: radial-gradient(1200px 600px at 80% -10%, rgb(244 89 10 / 0.08), transparent 60%), var(--coal-950);
+  background:
+    radial-gradient(1000px 520px at 50% -12%, rgb(244 89 10 / 0.17), transparent 62%),
+    radial-gradient(760px 520px at 92% 112%, rgb(244 89 10 / 0.08), transparent 60%),
+    radial-gradient(640px 460px at 2% 104%, rgb(120 53 15 / 0.12), transparent 62%),
+    var(--coal-950);
+  background-attachment: fixed;
   color: var(--sand-50);
   font: 14px/1.45 "Segoe UI", "Noto Sans", system-ui, sans-serif;
 }
+/* Тонкое зерно поверх фона — как в лаунчере, чтобы не было «плоско». */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.55'/></svg>");
+  opacity: .05;
+}
+#loginView, #appView { position: relative; z-index: 1; }
 h1, h2, h3 { font-family: Montserrat, "Segoe UI", system-ui, sans-serif; margin: 0 0 10px; }
 a { color: var(--ember-300); }
 button, input, select, textarea {
   font: inherit; color: var(--sand-50);
   background: var(--coal-800); border: 1px solid var(--coal-600);
-  border-radius: 8px; padding: 8px 12px; outline: none;
+  border-radius: 999px; padding: 8px 14px; outline: none;
 }
-button { cursor: pointer; transition: filter .15s, transform .05s; }
-button:hover { filter: brightness(1.15); }
+textarea { border-radius: 16px; }
+button {
+  cursor: pointer; font-weight: 600;
+  transition: filter .15s, transform .08s, box-shadow .15s;
+}
+button:hover { filter: brightness(1.12); }
 button:active { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: default; }
-input:focus, select:focus, textarea:focus { border-color: var(--ember-500); }
+input:focus, select:focus, textarea:focus { border-color: var(--ember-500); box-shadow: 0 0 0 3px rgb(244 89 10 / .15); }
 textarea { resize: vertical; min-height: 70px; }
 .btn-primary {
-  background: linear-gradient(180deg, var(--ember-400), var(--ember-600));
-  border-color: var(--ember-600); color: #1a0d02; font-weight: 600;
-  box-shadow: 0 0 14px rgb(244 89 10 / .35), 0 3px 0 #a83a04;
+  background: linear-gradient(180deg, var(--ember-400) 0%, var(--ember-500) 55%, var(--ember-600) 100%);
+  border: 1px solid var(--ember-300); color: #fff; font-weight: 700;
+  text-shadow: 0 1px 2px rgb(0 0 0 / .35);
+  box-shadow: 0 0 18px rgb(244 89 10 / .45), 0 4px 14px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .35);
 }
-.btn-danger { background: #7f1d1d; border-color: #991b1b; }
-.btn-ghost { background: transparent; border-color: var(--coal-600); color: var(--sand-300); }
-.btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+.btn-primary:hover { box-shadow: 0 0 26px rgb(244 89 10 / .6), 0 4px 14px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .35); }
+.btn-danger {
+  background: linear-gradient(180deg, #b91c1c, #7f1d1d);
+  border: 1px solid #ef4444; color: #fff;
+  box-shadow: 0 0 14px rgb(185 28 28 / .35), inset 0 1px 0 rgb(255 255 255 / .2);
+}
+.btn-ghost { background: rgb(255 255 255 / .04); border-color: var(--coal-600); color: var(--sand-300); }
+.btn-ghost:hover { background: rgb(255 255 255 / .08); }
+.btn-sm { padding: 4px 12px; font-size: 12px; }
 .glass {
-  background: var(--glass-bg); border: 1px solid var(--glass-border);
-  border-radius: 14px; backdrop-filter: blur(10px);
+  background: linear-gradient(180deg, rgb(255 255 255 / .045), rgb(255 255 255 / .015)), var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px; backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .30), inset 0 1px 0 rgb(255 255 255 / .06);
 }
 .muted { color: var(--sand-500); }
 .small { font-size: 12px; }
@@ -74,37 +99,50 @@ tr:hover td { background: rgb(255 255 255 / 0.03); }
 #loginView {
   min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px;
 }
-.login-card { width: 380px; padding: 34px 30px; text-align: center; }
-.login-card .logo { font-size: 40px; }
-.login-card h1 { font-size: 20px; margin: 8px 0 2px; }
+.login-card {
+  width: 400px; padding: 40px 34px; text-align: center;
+  border: 1px solid rgb(244 89 10 / .28);
+  box-shadow: 0 0 44px rgb(244 89 10 / .14), 0 24px 60px rgb(0 0 0 / .55);
+}
+.login-card .logo { font-size: 46px; filter: drop-shadow(0 0 14px rgb(244 89 10 / .55)); }
+.login-card h1 { font-size: 22px; margin: 10px 0 2px; letter-spacing: .02em; }
 .login-card p { margin: 0 0 20px; }
 .login-card input { width: 100%; margin-bottom: 12px; text-align: center; }
-.login-card .btn-primary { width: 100%; padding: 11px; }
-#loginError { color: var(--offline); min-height: 18px; margin: 6px 0 0; font-size: 13px; }
+.login-card .btn-primary { width: 100%; padding: 12px; font-size: 15px; }
+.login-hint {
+  margin: 14px 0 0; font-size: 12px; line-height: 1.5; color: var(--sand-500);
+  background: rgb(244 89 10 / .06); border: 1px solid rgb(244 89 10 / .16);
+  border-radius: 12px; padding: 8px 12px;
+}
+#loginError { color: var(--offline); min-height: 18px; margin: 8px 0 0; font-size: 13px; }
 #codeRow { display: none; }
 
 /* ---------- Каркас ---------- */
 #appView { display: none; min-height: 100%; }
 #appView.on { display: flex; }
 nav.side {
-  width: 216px; flex: 0 0 216px; padding: 18px 12px;
-  background: var(--coal-900); border-right: 1px solid var(--coal-700);
-  display: flex; flex-direction: column; gap: 4px;
+  width: 224px; flex: 0 0 224px; padding: 18px 12px;
+  background: rgb(22 18 14 / .72); border-right: 1px solid var(--coal-700);
+  backdrop-filter: blur(12px);
+  display: flex; flex-direction: column; gap: 5px;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
 nav.side .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px; }
 nav.side .brand b { font-family: Montserrat, sans-serif; font-size: 15px; }
 nav.side button.tab {
   text-align: left; background: transparent; border: 1px solid transparent;
-  color: var(--sand-300); padding: 9px 12px; border-radius: 9px; width: 100%;
+  color: var(--sand-300); padding: 9px 14px; border-radius: 999px; width: 100%;
+  font-weight: 500;
 }
-nav.side button.tab:hover { background: var(--coal-800); }
+nav.side button.tab:hover { background: rgb(255 255 255 / .06); color: var(--sand-100); }
 nav.side button.tab.on {
-  background: linear-gradient(90deg, rgb(244 89 10 / .18), transparent);
-  border-color: rgb(244 89 10 / .35); color: var(--ember-200); font-weight: 600;
+  background: linear-gradient(180deg, rgb(244 89 10 / .16), rgb(244 89 10 / .05));
+  border: 1px solid var(--ember-400);
+  box-shadow: 0 0 14px rgb(244 89 10 / .35), inset 0 0 10px rgb(244 89 10 / .12);
+  color: #fff; font-weight: 700; text-shadow: 0 1px 2px rgb(0 0 0 / .4);
 }
 nav.side .spacer { flex: 1; }
-main.content { flex: 1; padding: 26px 30px; max-width: 1280px; min-width: 0; }
+main.content { flex: 1; padding: 26px 30px; max-width: 1180px; min-width: 0; margin: 0 auto; width: 100%; }
 .topline { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
 .topline h2 { margin: 0; font-size: 20px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -173,13 +211,16 @@ main.content { flex: 1; padding: 26px 30px; max-width: 1280px; min-width: 0; }
     <div class="logo">🔥</div>
     <h1>FenixCraft</h1>
     <p class="muted small">Админ-панель — только для разработчика и команды</p>
-    <input type="password" id="loginPassword" placeholder="Пароль" required>
+    <input type="text" id="loginLogin" placeholder="Логин (пусто — главный админ)" autocomplete="username">
+    <input type="password" id="loginPassword" placeholder="Пароль" required autocomplete="current-password">
     <div id="codeRow">
       <input type="text" id="loginCode" inputmode="numeric" maxlength="6"
              placeholder="Код из приложения-аутентификатора (6 цифр)">
     </div>
     <button type="submit" class="btn-primary" id="loginBtn">Войти</button>
     <div id="loginError"></div>
+    <p class="login-hint">🔐 Двухфакторный код запрашивается только после её включения.
+    QR-код для подключения аутентификатора — во вкладке «2FA» уже внутри панели.</p>
   </form>
 </div>
 
@@ -196,6 +237,7 @@ main.content { flex: 1; padding: 26px 30px; max-width: 1280px; min-width: 0; }
     <button class="tab" data-tab="cosmetics">🖼 Косметика</button>
     <button class="tab" data-tab="news">📰 Новости</button>
     <button class="tab" data-tab="feedback">✉ Обращения</button>
+    <button class="tab" data-tab="admins" id="tabAdmins" style="display:none">👤 Админы</button>
     <div class="spacer"></div>
     <button class="tab" id="btn2fa">🔐 2FA</button>
     <button class="tab" id="btnLogout">🚪 Выйти</button>
@@ -225,7 +267,10 @@ main.content { flex: 1; padding: 26px 30px; max-width: 1280px; min-width: 0; }
 
 const API = "/api/launcher";
 const TOKEN_KEY = "fc_admin_token";
-const state = { token: "", tab: "overview", playersQuery: "", playersOffset: 0 };
+const state = { token: "", tab: "overview", playersQuery: "", playersOffset: 0, me: null };
+let adminsCache = [];
+
+function isMaster() { return !!(state.me && state.me.subject === "master"); }
 
 /* ------------------------------ Утилиты ------------------------------ */
 
@@ -305,12 +350,16 @@ function loadToken() {
 }
 
 function logout() {
+  const token = state.token;
   state.token = "";
+  state.me = null;
   localStorage.removeItem(TOKEN_KEY);
   $("#appView").classList.remove("on");
   $("#loginView").style.display = "flex";
   $("#codeRow").style.display = "none";
   $("#loginCode").value = "";
+  $("#tabAdmins").style.display = "none";
+  if (token) fetch(API + "/panel/logout", { method: "POST", headers: { "x-admin-token": token } }).catch(() => {});
 }
 
 $("#loginForm").addEventListener("submit", async (e) => {
@@ -324,6 +373,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        login: $("#loginLogin").value.trim(),
         password: $("#loginPassword").value,
         code: $("#loginCode").value.trim(),
       }),
@@ -351,12 +401,21 @@ async function enterApp() {
   $("#loginView").style.display = "none";
   $("#appView").classList.add("on");
   $("#loginPassword").value = "";
+  $("#loginLogin").value = "";
   $("#loginError").textContent = "";
+  try { state.me = await api("/panel/me"); } catch { state.me = null; }
+  $("#tabAdmins").style.display = isMaster() ? "" : "none";
   try {
     const st = await api("/panel/2fa/status");
-    $("#whoami").textContent = st.enabled ? "2FA включена 🔐" : "2FA выключена";
-  } catch { /* не критично */ }
+    setWhoami(st.enabled);
+  } catch { setWhoami(null); }
   switchTab(state.tab);
+}
+
+function setWhoami(enabled) {
+  const who = state.me ? (state.me.login === "master" ? "главный" : state.me.login) : "админ";
+  if (enabled === null) { $("#whoami").textContent = who; return; }
+  $("#whoami").textContent = `${who} · 2FA ${enabled ? "включена 🔐" : "выключена"}`;
 }
 
 /* ------------------------------ Вкладки ------------------------------ */
@@ -371,9 +430,14 @@ const TABS = {
   cosmetics: { title: "Косметика", render: renderCosmetics },
   news: { title: "Новости и объявления", render: renderNews },
   feedback: { title: "Обращения игроков", render: renderFeedback },
+  admins: { title: "Администраторы", render: renderAdmins },
 };
 
 function switchTab(name) {
+  if (name === "admins" && !isMaster()) {
+    toast("Учётками админов управляет только главный администратор.", "err");
+    return;
+  }
   state.tab = name;
   document.querySelectorAll("nav.side button.tab[data-tab]").forEach((b) =>
     b.classList.toggle("on", b.dataset.tab === name));
@@ -1038,6 +1102,92 @@ async function replyFb(e, id) {
   } catch (err) { toast(err.message, "err"); }
 }
 
+/* ------------------------------ Администраторы ------------------------------ */
+
+async function renderAdmins() {
+  const data = await api("/panel/admins");
+  adminsCache = data.admins || [];
+  const rows = adminsCache.map((a) => `
+    <tr>
+      <td><b>${esc(a.login)}</b></td>
+      <td>${a.active ? '<span class="badge ok">активен</span>' : '<span class="badge ban">выключен</span>'}</td>
+      <td class="muted">${fmtTime(a.created)}</td>
+      <td class="row" style="gap:6px;flex-wrap:nowrap">
+        <button class="btn-sm btn-ghost" onclick="adminResetPassword(${a.id})">Пароль</button>
+        <button class="btn-sm btn-ghost" onclick="adminToggle(${a.id}, ${a.active ? 0 : 1})">${a.active ? "Выключить" : "Включить"}</button>
+        <button class="btn-sm btn-danger" onclick="adminDelete(${a.id})">Удалить</button>
+      </td>
+    </tr>`).join("")
+    || `<tr><td colspan="4" class="muted">Доп. админов пока нет — выдайте доступ доверенным людям ниже.</td></tr>`;
+  $("#tabBody").innerHTML = `
+    <div class="panel glass">
+      <h3>👤 Выдать доступ</h3>
+      <p class="muted small">Доверенный человек войдёт по этому логину и паролю.
+      2FA (если включена) — общая для всех админов; управление учётками — только у главного пароля.</p>
+      <div class="form-grid">
+        <label>Логин (строчные буквы, цифры, _ . -)<input id="newAdminLogin" maxlength="32" placeholder="например: builder"></label>
+        <label>Пароль (не меньше 10 символов)<input id="newAdminPass" type="password" maxlength="256"></label>
+        <label style="align-self:end"><button class="btn-primary" onclick="adminCreate()">Создать админа</button></label>
+      </div>
+    </div>
+    <div class="panel glass">
+      <h3>Учётки</h3>
+      <table>
+        <tr><th>Логин</th><th>Статус</th><th>Создан</th><th>Действия</th></tr>
+        ${rows}
+      </table>
+    </div>`;
+}
+
+async function adminCreate() {
+  try {
+    await api("/panel/admins", {
+      method: "POST",
+      body: { login: $("#newAdminLogin").value.trim(), password: $("#newAdminPass").value },
+    });
+    toast("Администратор создан.");
+    renderAdmins();
+  } catch (err) { toast(err.message, "err"); }
+}
+
+function adminResetPassword(id) {
+  openModal(`
+    <button class="btn-sm btn-ghost close-x" onclick="closeModal()">✕</button>
+    <h3>Новый пароль</h3>
+    <input type="password" id="adminNewPass" style="width:100%;margin-bottom:12px"
+           placeholder="Не меньше 10 символов">
+    <button class="btn-primary" onclick="adminResetPasswordConfirm(${id})">Сменить пароль</button>
+    <p class="muted small" style="margin-top:10px">Сессия администратора сбросится —
+    войти придётся заново по новому паролю.</p>`);
+}
+
+async function adminResetPasswordConfirm(id) {
+  try {
+    await api(`/panel/admins/${id}/password`, { method: "POST", body: { password: $("#adminNewPass").value } });
+    toast("Пароль изменён.");
+    closeModal();
+    renderAdmins();
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function adminToggle(id, active) {
+  try {
+    await api(`/panel/admins/${id}/active`, { method: "POST", body: { active: !!active } });
+    toast(active ? "Доступ включён." : "Доступ выключен.");
+    renderAdmins();
+  } catch (err) { toast(err.message, "err"); }
+}
+
+async function adminDelete(id) {
+  const user = adminsCache.find((a) => a.id === id);
+  if (!confirm(`Удалить администратора ${user ? user.login : id}? Доступ оборвётся сразу.`)) return;
+  try {
+    await api(`/panel/admins/${id}`, { method: "DELETE" });
+    toast("Администратор удалён.");
+    renderAdmins();
+  } catch (err) { toast(err.message, "err"); }
+}
+
 /* ------------------------------ 2FA ------------------------------ */
 
 $("#btn2fa").addEventListener("click", async () => {
@@ -1059,9 +1209,18 @@ function twoFaEnableForm() {
       <button class="btn-primary" onclick="twoFaEnroll()">Начать настройку</button>
     </div>
     <div id="twoFaStep2" style="display:none">
-      <p class="small">1) Добавьте секрет в приложение-аутентификатор:</p>
-      <p class="mono" id="tfSecret" style="font-size:16px;background:var(--coal-800);padding:10px;border-radius:8px;user-select:all"></p>
-      <p class="small muted" id="tfUrl" style="word-break:break-all"></p>
+      <p class="small">1) Отсканируйте QR-код в Google Authenticator / Authy / Яндекс.Ключ
+      (или введите секрет вручную):</p>
+      <div class="row" style="align-items:flex-start;gap:16px;flex-wrap:wrap">
+        <div id="tfQr" style="width:180px;height:180px;background:#fff;border-radius:12px;padding:8px;flex:none;
+             display:flex;align-items:center;justify-content:center">
+          <span class="muted small">генерация…</span>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <p class="mono" id="tfSecret" style="font-size:16px;background:var(--coal-800);padding:10px;border-radius:8px;user-select:all;margin:0 0 8px"></p>
+          <p class="small muted" id="tfUrl" style="word-break:break-all;margin:0"></p>
+        </div>
+      </div>
       <p class="small">2) Введите код из приложения:</p>
       <div class="row"><input id="tfCode" inputmode="numeric" maxlength="6" placeholder="6 цифр" style="width:140px">
         <button class="btn-primary" onclick="twoFaConfirm()">Включить 2FA</button></div>
@@ -1085,6 +1244,15 @@ async function twoFaEnroll() {
     $("#tfUrl").textContent = r.otpauthUrl;
     $("#twoFaStep1").style.display = "none";
     $("#twoFaStep2").style.display = "block";
+    // QR-код рисуем на сервере (/panel/2fa/qrcode, SVG) и показываем как data:-картинку.
+    try {
+      const q = await api("/panel/2fa/qrcode", { method: "POST", body: { secret: r.secret } });
+      $("#tfQr").innerHTML = `<img alt="QR-код 2FA" width="164" height="164"
+        src="data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(q.svg)))}"
+        style="width:100%;height:100%;image-rendering:pixelated">`;
+    } catch (err) {
+      $("#tfQr").innerHTML = '<span class="small muted" style="color:var(--danger,#f66)">QR не сгенерирован — введите секрет вручную</span>';
+    }
   } catch (err) { toast(err.message, "err"); }
 }
 
@@ -1095,7 +1263,7 @@ async function twoFaConfirm() {
     } });
     toast("2FA включена! Теперь вход — пароль + код.");
     closeModal();
-    $("#whoami").textContent = "2FA включена 🔐";
+    setWhoami(true);
   } catch (err) { toast(err.message, "err"); }
 }
 
@@ -1106,7 +1274,7 @@ async function twoFaDisable() {
     } });
     toast("2FA выключена.");
     closeModal();
-    $("#whoami").textContent = "2FA выключена";
+    setWhoami(false);
   } catch (err) { toast(err.message, "err"); }
 }
 

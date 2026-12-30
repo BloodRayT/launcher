@@ -462,6 +462,90 @@ def test_2fa_enroll_confirm_disable_flow(client: TestClient, db,
                        json={"password": ADMIN_PASS}).status_code == 200
 
 
+def test_2fa_qrcode_endpoint(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    secret = client.post("/api/launcher/panel/2fa/enroll", json={"password": ADMIN_PASS}).json()["secret"]
+    qr = client.post("/api/launcher/panel/2fa/qrcode", json={"secret": secret}, headers=headers)
+    assert qr.status_code == 200
+    svg = qr.json()["svg"]
+    assert svg.lstrip().startswith(("<svg", "<?xml"))
+    assert "svg" in svg
+    # Некорректный секрет — 400, запрос без сессии — 401.
+    assert client.post("/api/launcher/panel/2fa/qrcode", json={"secret": "нет-такого"},
+                       headers=headers).status_code == 400
+    assert client.post("/api/launcher/panel/2fa/qrcode", json={"secret": secret}).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Учётки дополнительных администраторов
+# ---------------------------------------------------------------------------
+
+
+def test_admin_users_crud_and_sessions(client: TestClient, db, admin_token: str) -> None:
+    admin_panel.LOGIN_LIMIT = 100
+    headers = {"authorization": f"Bearer {admin_token}"}
+
+    # Создание учётки.
+    created = client.post("/api/launcher/panel/admins",
+                          json={"login": "helper", "password": "Helper-Pass-123"}, headers=headers)
+    assert created.status_code == 200
+    user_id = created.json()["admin"]["id"]
+    # Дубликат логина — 409.
+    assert client.post("/api/launcher/panel/admins",
+                       json={"login": "helper", "password": "Other-Pass-123"},
+                       headers=headers).status_code == 409
+
+    # Вход доп. админа по логину+паролю; /panel/me отдаёт его логин.
+    login = client.post("/api/launcher/panel/login",
+                        json={"login": "helper", "password": "Helper-Pass-123"})
+    assert login.status_code == 200
+    body = login.json()
+    assert body["subject"].startswith("u") and body["login"] == "helper"
+    user_headers = {"authorization": f"Bearer {body['token']}"}
+    me = client.get("/api/launcher/panel/me", headers=user_headers)
+    assert me.json()["login"] == "helper"
+
+    # Доп. админ не управляет учётками.
+    assert client.get("/api/launcher/panel/admins", headers=user_headers).status_code == 403
+
+    # Смена пароля гасит сессию доп. админа; вход по старому паролю — 401.
+    assert client.post(f"/api/launcher/panel/admins/{user_id}/password",
+                       json={"password": "New-Pass-456789"}, headers=headers).status_code == 200
+    assert client.get("/api/launcher/panel/me", headers=user_headers).status_code == 401
+    assert client.post("/api/launcher/panel/login",
+                       json={"login": "helper", "password": "Helper-Pass-123"}).status_code == 401
+    assert client.post("/api/launcher/panel/login",
+                       json={"login": "helper", "password": "New-Pass-456789"}).status_code == 200
+
+    # Выключение гасит сессию; включение возвращает доступ.
+    assert client.post(f"/api/launcher/panel/admins/{user_id}/active",
+                       json={"active": False}, headers=headers).status_code == 200
+    assert client.get("/api/launcher/panel/me", headers=user_headers).status_code == 401
+    assert client.post(f"/api/launcher/panel/admins/{user_id}/active",
+                       json={"active": True}, headers=headers).status_code == 200
+
+    # Удаление: учётки нет, сессии гаснут.
+    assert client.delete(f"/api/launcher/panel/admins/{user_id}", headers=headers).status_code == 200
+    assert client.get("/api/launcher/panel/me", headers=user_headers).status_code == 401
+    assert client.post("/api/launcher/panel/login",
+                       json={"login": "helper", "password": "New-Pass-456789"}).status_code == 401
+
+    # Выход убивает сессию главного админа.
+    assert client.post("/api/launcher/panel/logout", headers=headers).status_code == 200
+    assert client.get("/api/launcher/panel/me", headers=headers).status_code == 401
+
+
+def test_admin_users_reject_weak_login(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    # Логин — только строчные буквы/цифры/_ . -, пароль — не короче 10.
+    assert client.post("/api/launcher/panel/admins",
+                       json={"login": "Bad Login", "password": "Helper-Pass-123"},
+                       headers=headers).status_code == 422
+    assert client.post("/api/launcher/panel/admins",
+                       json={"login": "helper", "password": "short"},
+                       headers=headers).status_code == 422
+
+
 # ---------------------------------------------------------------------------
 # Кейсы: управление из панели
 # ---------------------------------------------------------------------------

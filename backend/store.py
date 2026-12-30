@@ -100,6 +100,25 @@ CREATE TABLE IF NOT EXISTS feedback(
   done INTEGER NOT NULL DEFAULT 0,
   reply TEXT NOT NULL DEFAULT ''
 );
+-- Дополнительные администраторы панели (главный — пароль из ADMIN_PASSWORD_FILE,
+-- здесь только выданные доверенным людям учётки).
+CREATE TABLE IF NOT EXISTS admin_users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  login TEXT UNIQUE NOT NULL,
+  pass_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created INTEGER NOT NULL
+);
+-- Серверные сессии: токен хранится хэшем, subject = 'master' или 'u<id>'.
+-- Смена пароля / отключение / удаление учётки гасят её сессии (сверка при запросе).
+CREATE TABLE IF NOT EXISTS admin_sessions(
+  token_hash TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  pass_hash TEXT NOT NULL DEFAULT '',
+  master_sig TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL,
+  expires INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_visits_day ON player_visits(day);
 CREATE INDEX IF NOT EXISTS idx_tx_player ON transactions(ely_id, id);
 CREATE INDEX IF NOT EXISTS idx_players_last_seen ON players(last_seen);
