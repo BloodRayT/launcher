@@ -1023,6 +1023,45 @@ def test_feedback_ticket_roundtrip(client: TestClient, db, admin_token: str) -> 
     assert mine["feedback"][0]["reply"] == "Скоро починим"
 
 
+def test_feedback_threads_same_launcher_ticket(client: TestClient, db, admin_token: str) -> None:
+    # Сообщения от одного launcher-id склеиваются в один открытый тикет,
+    # ответ игрока (ticketId) приходит в тот же тикет, после закрытия — новый.
+    nick = {"x-offline-nick": "ThreadNick"}
+    for msg in ("Первое сообщение", "Второе сообщение"):
+        sent = client.post(
+            "/api/launcher/feedback",
+            json={"kind": "bug", "text": msg, "launcherId": "uuid-thread-1"},
+            headers=nick,
+        )
+        assert sent.status_code == 200
+    headers = {"authorization": f"Bearer {admin_token}"}
+    listing = client.get("/api/launcher/panel/feedback", headers=headers).json()
+    tickets = [f for f in listing["feedback"] if f["launcher_id"] == "uuid-thread-1"]
+    assert len(tickets) == 1
+    assert "Первое сообщение" in tickets[0]["text"]
+    assert "Второе сообщение" in tickets[0]["text"]
+
+    replied = client.post(
+        "/api/launcher/feedback",
+        json={"kind": "вопрос", "text": "Ответ игрока", "ticketId": tickets[0]["id"]},
+        headers=nick,
+    )
+    assert replied.status_code == 200
+    listing = client.get("/api/launcher/panel/feedback", headers=headers).json()
+    ticket = next(f for f in listing["feedback"] if f["id"] == tickets[0]["id"])
+    assert "Ответ игрока" in ticket["text"]
+
+    client.post(f"/api/launcher/panel/feedback/{ticket['id']}",
+                json={"done": True}, headers=headers)
+    client.post(
+        "/api/launcher/feedback",
+        json={"kind": "bug", "text": "Третье сообщение", "launcherId": "uuid-thread-1"},
+        headers=nick,
+    )
+    listing = client.get("/api/launcher/panel/feedback", headers=headers).json()
+    assert len([f for f in listing["feedback"] if f["launcher_id"] == "uuid-thread-1"]) == 2
+
+
 def test_feedback_rejects_bad_launcher_id(client: TestClient, db) -> None:
     # Невалидный launcherId не ломает тикет — просто не сохраняется.
     sent = client.post(

@@ -519,6 +519,7 @@ class FeedbackRequest(BaseModel):
     contact: str = Field(default="", max_length=120)
     username: str = Field(default="", max_length=32)
     launcherId: str = Field(default="", max_length=64)
+    ticketId: int = Field(default=0, ge=0)
 
 
 class FeedbackUpdateRequest(BaseModel):
@@ -1912,10 +1913,42 @@ def public_feedback(payload: FeedbackRequest, request: Request):
             c.isascii() and (c.isalnum() or c in "-_") for c in launcher_id)):
         launcher_id = ""
     with store.connect() as conn:
-        conn.execute(
-            "INSERT INTO feedback(ely_id, username, launcher_id, kind, text, contact, created) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (ely_id, username[:32], launcher_id, payload.kind, payload.text,
-             payload.contact, store.now()),
-        )
+        # Все сообщения от одного launcher-id (или аккаунта, если id нет) ведутся
+        # в одном открытом тикете, пока админ не закроет его; ticketId (ответ
+        # игрока из окна) добавляется прямо в этот тикет.
+        target = None
+        if payload.ticketId > 0:
+            target = conn.execute(
+                "SELECT id, text FROM feedback WHERE id = ?", (payload.ticketId,)
+            ).fetchone()
+        elif launcher_id:
+            target = conn.execute(
+                "SELECT id, text FROM feedback WHERE launcher_id = ? AND done = 0 "
+                "ORDER BY id DESC LIMIT 1", (launcher_id,),
+            ).fetchone()
+        elif ely_id:
+            target = conn.execute(
+                "SELECT id, text FROM feedback WHERE ely_id = ? AND launcher_id = '' "
+                "AND done = 0 ORDER BY id DESC LIMIT 1", (ely_id,),
+            ).fetchone()
+        if target:
+            combined = f"{target['text']}\n\n— Сообщение игрока —\n{payload.text}"
+            if len(combined) > 20000:
+                combined = combined[:10000] + "\n…(часть переписки пропущена)…\n" + combined[-10000:]
+            if username:
+                conn.execute(
+                    "UPDATE feedback SET text = ?, username = ? WHERE id = ?",
+                    (combined, username[:32], target["id"]),
+                )
+            else:
+                conn.execute(
+                    "UPDATE feedback SET text = ? WHERE id = ?", (combined, target["id"])
+                )
+        else:
+            conn.execute(
+                "INSERT INTO feedback(ely_id, username, launcher_id, kind, text, contact, created) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (ely_id, username[:32], launcher_id, payload.kind, payload.text,
+                 payload.contact, store.now()),
+            )
     return {"success": True}
