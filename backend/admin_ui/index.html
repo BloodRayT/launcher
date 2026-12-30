@@ -212,6 +212,7 @@ main.content { flex: 1; padding: 26px 30px; max-width: 1180px; min-width: 0; mar
     <h1>FenixCraft</h1>
     <p class="muted small">Админ-панель — только для разработчика и команды</p>
     <input type="text" id="loginLogin" placeholder="Логин (пусто — главный админ)" autocomplete="username">
+    <p class="small muted" id="loginHint" style="display:none;margin:-6px 0 10px"></p>
     <input type="password" id="loginPassword" placeholder="Пароль" required autocomplete="current-password">
     <div id="codeRow">
       <input type="text" id="loginCode" inputmode="numeric" maxlength="6"
@@ -358,9 +359,22 @@ function logout() {
   $("#loginView").style.display = "flex";
   $("#codeRow").style.display = "none";
   $("#loginCode").value = "";
+  $("#loginHint").style.display = "none";
   $("#tabAdmins").style.display = "none";
   if (token) fetch(API + "/panel/logout", { method: "POST", headers: { "x-admin-token": token } }).catch(() => {});
 }
+
+// Подсказка: заполнен логин — это вход доп. администратора; главный входит без него.
+$("#loginLogin").addEventListener("input", () => {
+  const hint = $("#loginHint");
+  const v = $("#loginLogin").value.trim();
+  if (v) {
+    hint.style.display = "block";
+    hint.textContent = `Вход как доп. администратор «${v}». Главный админ — оставь это поле пустым и введи главный пароль.`;
+  } else {
+    hint.style.display = "none";
+  }
+});
 
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -402,6 +416,7 @@ async function enterApp() {
   $("#appView").classList.add("on");
   $("#loginPassword").value = "";
   $("#loginLogin").value = "";
+  $("#loginHint").style.display = "none";
   $("#loginError").textContent = "";
   try { state.me = await api("/panel/me"); } catch { state.me = null; }
   $("#tabAdmins").style.display = isMaster() ? "" : "none";

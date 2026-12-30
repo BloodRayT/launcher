@@ -210,18 +210,24 @@ def _session_identity(token: str):
         return {"subject": subject, "login": user["login"]}
 
 
-def _allow_login(address: str) -> bool:
+def _allow_login(address: str) -> tuple[bool, int]:
+    """Попытка входа разрешена? Если нет — через сколько секунд откроется окно.
+
+    Окно скользящее (LOGIN_WINDOW_SECONDS): старые попытки «выдыхают», и когда
+    в окне остаётся меньше LOGIN_LIMIT записей, вход снова работает.
+    """
     now = time.monotonic()
     with _attempts_lock:
         recent = _attempts.setdefault(address, deque())
         while recent and now - recent[0] > LOGIN_WINDOW_SECONDS:
             recent.popleft()
         if len(recent) >= LOGIN_LIMIT:
-            return False
+            wait = int(LOGIN_WINDOW_SECONDS - (now - recent[0])) + 1
+            return False, max(wait, 1)
         recent.append(now)
         if len(_attempts) > 10000:
             _attempts.clear()
-    return True
+    return True, 0
 
 
 def _admin_token_from(request: Request) -> str:
@@ -466,8 +472,10 @@ class PingRequest(BaseModel):
 
 @panel_router.post("/login")
 def panel_login(payload: LoginRequest, request: Request):
-    if not _allow_login(_client_address(request)):
-        raise HTTPException(status_code=429, detail="Слишком много попыток входа. Повторите позже.")
+    allowed, retry_after = _allow_login(_client_address(request))
+    if not allowed:
+        raise HTTPException(status_code=429,
+                            detail=f"Слишком много попыток входа. Повторите через {retry_after} с.")
     password = _read_password()
     if not password:
         raise HTTPException(status_code=503, detail="Пароль админ-панели не задан на сервере.")
@@ -623,8 +631,10 @@ def panel_2fa_qrcode(payload: TwoFaQrRequest, _: None = Depends(require_admin)):
 def panel_2fa_enroll(payload: LoginRequest, request: Request):
     """Выдать новый секрет 2FA (ещё не активный). Требует пароль, сам секрет
     включается только после подтверждения кодом (/2fa/confirm)."""
-    if not _allow_login(_client_address(request)):
-        raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.")
+    allowed, retry_after = _allow_login(_client_address(request))
+    if not allowed:
+        raise HTTPException(status_code=429,
+                            detail=f"Слишком много попыток. Повторите через {retry_after} с.")
     password = _read_password()
     if not password or not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Неверный пароль.")
@@ -635,8 +645,10 @@ def panel_2fa_enroll(payload: LoginRequest, request: Request):
 @panel_router.post("/2fa/confirm")
 def panel_2fa_confirm(payload: TwoFaConfirmRequest, request: Request):
     """Подтвердить настройку: пароль + код из приложения с выданным секретом."""
-    if not _allow_login(_client_address(request)):
-        raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.")
+    allowed, retry_after = _allow_login(_client_address(request))
+    if not allowed:
+        raise HTTPException(status_code=429,
+                            detail=f"Слишком много попыток. Повторите через {retry_after} с.")
     password = _read_password()
     if not password or not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Неверный пароль.")
@@ -650,8 +662,10 @@ def panel_2fa_confirm(payload: TwoFaConfirmRequest, request: Request):
 @panel_router.post("/2fa/disable")
 def panel_2fa_disable(payload: TwoFaDisableRequest, request: Request):
     """Выключить 2FA: пароль + действующий код (защита от кражи пароля)."""
-    if not _allow_login(_client_address(request)):
-        raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.")
+    allowed, retry_after = _allow_login(_client_address(request))
+    if not allowed:
+        raise HTTPException(status_code=429,
+                            detail=f"Слишком много попыток. Повторите через {retry_after} с.")
     password = _read_password()
     if not password or not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Неверный пароль.")
