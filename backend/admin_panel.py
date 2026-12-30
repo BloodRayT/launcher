@@ -417,6 +417,19 @@ class BanRequest(BaseModel):
 class RegisterRequest(BaseModel):
     launcherId: str = Field(min_length=8, max_length=64)
     version: str = Field(default="", max_length=32)
+    # Краткая информация о ПК установки (ОС, разрядность, железо) — для админки.
+    pc: str = Field(default="", max_length=200)
+
+
+class LauncherBanRequest(BaseModel):
+    """Бан/разбан установки лаунчера по launcher-ID и/или нику игрока."""
+
+    launcherId: str = Field(default="", max_length=64)
+    username: str = Field(default="", max_length=32)
+    banned: bool
+    reason: str = Field(default="", max_length=200)
+    # Срок бана в часах: 0 — бессрочный.
+    hours: int = Field(default=0, ge=0, le=24 * 365 * 10)
 
 
 class RoleSetRequest(BaseModel):
@@ -865,9 +878,16 @@ def panel_ban(ely_id: str, payload: BanRequest, _: None = Depends(require_admin)
     with store.connect() as conn:
         if store.get_player(conn, ely_id) is None:
             raise HTTPException(status_code=404, detail="Игрок не найден.")
-        expires = store.now() + payload.hours * 3600 if payload.banned and payload.hours else 0
+        expires = store.ban_expired_at(payload.hours, payload.banned)
         conn.execute(
             "UPDATE players SET banned = ?, ban_reason = ?, ban_expires = ? WHERE ely_id = ?",
+            (1 if payload.banned else 0,
+             payload.reason.strip() if payload.banned else "",
+             expires, ely_id),
+        )
+        # Бан игрока = полная блокировка лаунчера: зеркалим на все его установки.
+        conn.execute(
+            "UPDATE launchers SET banned = ?, ban_reason = ?, ban_expires = ? WHERE ely_id = ?",
             (1 if payload.banned else 0,
              payload.reason.strip() if payload.banned else "",
              expires, ely_id),
@@ -877,6 +897,69 @@ def panel_ban(ely_id: str, payload: BanRequest, _: None = Depends(require_admin)
             payload.reason.strip() or ("Блокировка" if payload.banned else "Разблокировка"),
             actor="admin",
         )
+    return {"success": True, "banned": payload.banned, "banExpires": expires}
+
+
+@panel_router.get("/bans")
+def panel_bans_list(_: None = Depends(require_admin)):
+    """Бан-лист: все забаненные игроки и установки лаунчера (для вкладки «Бан-лист»)."""
+    with store.connect() as conn:
+        _sweep_expired_bans(conn)
+        store.sweep_expired_launcher_bans(conn)
+        players = conn.execute(
+            "SELECT * FROM players WHERE banned = 1 ORDER BY last_seen DESC LIMIT 500"
+        ).fetchall()
+        launchers = conn.execute(
+            "SELECT * FROM launchers WHERE banned = 1 ORDER BY last_seen DESC LIMIT 500"
+        ).fetchall()
+    return {
+        "players": [dict(row) for row in players],
+        "launchers": [dict(row) for row in launchers],
+    }
+
+
+@panel_router.post("/launchers/ban")
+def panel_launcher_ban(payload: LauncherBanRequest, _: None = Depends(require_admin)):
+    """Забанить/разбанить лаунчер по launcher-ID и/или нику игрока.
+
+    Банится и сама установка (строка launchers), и аккаунт игрока (players),
+    если он найден по нику или launcher-ID — блокировка полная.
+    """
+    launcher_id = payload.launcherId.strip()
+    username = payload.username.strip()
+    if not launcher_id and not username:
+        raise HTTPException(status_code=400, detail="Укажите launcher-ID или ник.")
+    expires = store.ban_expired_at(payload.hours, payload.banned)
+    reason = payload.reason.strip() if payload.banned else ""
+    with store.connect() as conn:
+        if launcher_id:
+            conn.execute(
+                "UPDATE launchers SET banned = ?, ban_reason = ?, ban_expires = ? "
+                "WHERE launcher_id = ?",
+                (1 if payload.banned else 0, reason, expires, launcher_id),
+            )
+        if username:
+            conn.execute(
+                "UPDATE launchers SET banned = ?, ban_reason = ?, ban_expires = ? "
+                "WHERE username = ? COLLATE NOCASE",
+                (1 if payload.banned else 0, reason, expires, username),
+            )
+            conn.execute(
+                "UPDATE players SET banned = ?, ban_reason = ?, ban_expires = ? "
+                "WHERE username = ? COLLATE NOCASE",
+                (1 if payload.banned else 0, reason, expires, username),
+            )
+        if launcher_id:
+            # Установка могла зайти под другим ником — банним и её аккаунт.
+            row = conn.execute(
+                "SELECT ely_id FROM launchers WHERE launcher_id = ?", (launcher_id,)
+            ).fetchone()
+            if row and row["ely_id"]:
+                conn.execute(
+                    "UPDATE players SET banned = ?, ban_reason = ?, ban_expires = ? "
+                    "WHERE ely_id = ?",
+                    (1 if payload.banned else 0, reason, expires, row["ely_id"]),
+                )
     return {"success": True, "banned": payload.banned, "banExpires": expires}
 
 
@@ -1374,11 +1457,33 @@ def economy_register(payload: RegisterRequest, request: Request):
         )
     with store.connect() as conn:
         _sweep_expired_bans(conn)
+        store.sweep_expired_launcher_bans(conn)
         player = store.upsert_player(
             conn, ident["elyId"], ident["username"],
             version=payload.version, ip=_client_address(request),
             account=ident["account"], launcher_id=launcher_id,
         )
+        # Установка лаунчера: id + ПК + IP + ник. Бан может висеть и на самой
+        # установке (бан по id из админки), поэтому проверяем обе стороны.
+        store.upsert_launcher(
+            conn, launcher_id, player["ely_id"], player["username"],
+            ip=_client_address(request), pc=payload.pc.strip(),
+            version=payload.version,
+        )
+        launcher_row = conn.execute(
+            "SELECT * FROM launchers WHERE launcher_id = ?", (launcher_id,)
+        ).fetchone()
+        player_banned = store.ban_active(player)
+        launcher_banned = launcher_row is not None and store.launcher_ban_active(dict(launcher_row))
+        banned = player_banned or launcher_banned
+        if player_banned:
+            ban_reason = player.get("ban_reason", "")
+            ban_expires = int(player.get("ban_expires") or 0)
+        elif launcher_row is not None:
+            ban_reason = launcher_row["ban_reason"]
+            ban_expires = int(launcher_row["ban_expires"] or 0)
+        else:
+            ban_reason, ban_expires = "", 0
         return {
             "success": True,
             "elyId": player["ely_id"],
@@ -1386,9 +1491,9 @@ def economy_register(payload: RegisterRequest, request: Request):
             "account": player["account"],
             "launcherId": launcher_id,
             "coins": player["coins"],
-            "banned": store.ban_active(player),
-            "banReason": player.get("ban_reason", ""),
-            "banExpires": int(player.get("ban_expires") or 0),
+            "banned": banned,
+            "banReason": ban_reason,
+            "banExpires": ban_expires,
             "dailyIn": _daily_ready(conn, player["ely_id"]),
         }
 

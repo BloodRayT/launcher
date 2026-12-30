@@ -120,9 +120,27 @@ CREATE TABLE IF NOT EXISTS admin_sessions(
   created INTEGER NOT NULL,
   expires INTEGER NOT NULL
 );
+-- Установки лаунчера: уникальный launcher-ID вместе с информацией о ПК, IP
+-- и ником игрока. Админка может банить конкретную установку по id или все
+-- установки по нику; бан зеркалится в players, чтобы блокировка действовала везде.
+CREATE TABLE IF NOT EXISTS launchers(
+  launcher_id TEXT PRIMARY KEY,
+  ely_id TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  pc TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  banned INTEGER NOT NULL DEFAULT 0,
+  ban_reason TEXT NOT NULL DEFAULT '',
+  ban_expires INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_visits_day ON player_visits(day);
 CREATE INDEX IF NOT EXISTS idx_tx_player ON transactions(ely_id, id);
 CREATE INDEX IF NOT EXISTS idx_players_last_seen ON players(last_seen);
+CREATE INDEX IF NOT EXISTS idx_launchers_username ON launchers(username);
+CREATE INDEX IF NOT EXISTS idx_launchers_ely ON launchers(ely_id);
 """
 
 
@@ -268,3 +286,41 @@ def ban_active(player: dict) -> bool:
         return False
     expires = int(player.get("ban_expires") or 0)
     return expires == 0 or expires > now()
+
+
+def ban_expired_at(hours: int, banned: bool) -> int:
+    """Unix-время окончания бана: 0 — бессрочный (или снятие бана)."""
+    return now() + hours * 3600 if banned and hours else 0
+
+
+def upsert_launcher(conn: sqlite3.Connection, launcher_id: str, ely_id: str, username: str,
+                    ip: str = "", pc: str = "", version: str = "") -> None:
+    """Записать визит установки: id, аккаунт, ник, IP, данные ПК, версия."""
+    ts = now()
+    conn.execute(
+        """INSERT INTO launchers(launcher_id, ely_id, username, ip, pc, version,
+                                 first_seen, last_seen)
+           VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(launcher_id) DO UPDATE SET
+             ely_id = excluded.ely_id, username = excluded.username,
+             ip = excluded.ip, pc = excluded.pc, version = excluded.version,
+             last_seen = excluded.last_seen""",
+        (launcher_id, ely_id, username[:32], ip, pc[:200], version[:32], ts, ts),
+    )
+
+
+def launcher_ban_active(row: dict) -> bool:
+    """Бан установки действует: banned=1 и (бессрочный или срок не истёк)."""
+    if not row.get("banned"):
+        return False
+    expires = int(row.get("ban_expires") or 0)
+    return expires == 0 or expires > now()
+
+
+def sweep_expired_launcher_bans(conn: sqlite3.Connection) -> None:
+    """Снять истёкшие баны установок (вызывается вместе с банами игроков)."""
+    conn.execute(
+        "UPDATE launchers SET banned = 0, ban_reason = '', ban_expires = 0 "
+        "WHERE banned = 1 AND ban_expires > 0 AND ban_expires <= ?",
+        (now(),),
+    )

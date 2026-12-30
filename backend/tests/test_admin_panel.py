@@ -217,6 +217,117 @@ def test_expired_ban_is_swept(client: TestClient, db, admin_token: str) -> None:
     assert me["banned"] is False
 
 
+def test_register_records_launcher_pc(client: TestClient, db) -> None:
+    response = client.post(
+        "/api/launcher/economy/register",
+        json={
+            "launcherId": "launcher-uuid-0105",
+            "version": "0.12.0",
+            "pc": "windows x86_64, ПК TEST-PC, CPU 8 потоков",
+        },
+        headers={"x-offline-nick": "PcGuy"},
+    )
+    assert response.status_code == 200
+    with store.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM launchers WHERE launcher_id = ?", ("launcher-uuid-0105",)
+        ).fetchone()
+    assert row is not None
+    assert row["username"] == "PcGuy"
+    assert row["pc"] == "windows x86_64, ПК TEST-PC, CPU 8 потоков"
+    assert row["version"] == "0.12.0"
+    assert row["ely_id"] == _expected_offline_uuid("PcGuy")
+
+
+def test_ban_by_launcher_id_blocks_register(client: TestClient, db, admin_token: str) -> None:
+    player = _register_offline(client, "LauncherBan", "launcher-uuid-0110")
+    headers = {"authorization": f"Bearer {admin_token}"}
+
+    banned = client.post(
+        "/api/launcher/panel/launchers/ban",
+        json={"launcherId": "launcher-uuid-0110", "banned": True, "reason": "Читерство"},
+        headers=headers,
+    )
+    assert banned.status_code == 200
+    assert banned.json()["banned"] is True
+
+    # Та же установка registering → banned (лаунчер покажет окно блокировки).
+    again = _register_offline(client, "LauncherBan", "launcher-uuid-0110")
+    assert again["banned"] is True
+    assert again["banReason"] == "Читерство"
+    # Бан по id также гасит аккаунт игрока — блокировка полная.
+    other = _register_offline(client, "LauncherBan", "launcher-uuid-0111")
+    assert other["banned"] is True
+
+    # Разбан по launcher-ID снимает бан и установки, и аккаунта.
+    unbanned = client.post(
+        "/api/launcher/panel/launchers/ban",
+        json={"launcherId": "launcher-uuid-0110", "banned": False},
+        headers=headers,
+    )
+    assert unbanned.status_code == 200
+    clean = _register_offline(client, "LauncherBan", "launcher-uuid-0110")
+    assert clean["banned"] is False
+
+
+def test_ban_by_username_blocks_all_installations(client: TestClient, db, admin_token: str) -> None:
+    _register_offline(client, "NickBan", "launcher-uuid-0120")
+    _register_offline(client, "NickBan", "launcher-uuid-0121")
+    headers = {"authorization": f"Bearer {admin_token}"}
+
+    banned = client.post(
+        "/api/launcher/panel/launchers/ban",
+        json={"username": "NickBan", "banned": True, "reason": "Обман", "hours": 48},
+        headers=headers,
+    )
+    assert banned.status_code == 200
+    assert banned.json()["banExpires"] > 0
+
+    for lid in ("launcher-uuid-0120", "launcher-uuid-0121"):
+        again = _register_offline(client, "NickBan", lid)
+        assert again["banned"] is True
+        assert again["banReason"] == "Обман"
+
+    # Разбан по нику снимает бан со всех установок игрока.
+    client.post(
+        "/api/launcher/panel/launchers/ban",
+        json={"username": "NickBan", "banned": False},
+        headers=headers,
+    )
+    for lid in ("launcher-uuid-0120", "launcher-uuid-0121"):
+        clean = _register_offline(client, "NickBan", lid)
+        assert clean["banned"] is False
+
+
+def test_ban_list_endpoint(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    assert client.get("/api/launcher/panel/bans").status_code == 401
+
+    player = _register_offline(client, "ListBan", "launcher-uuid-0130")
+    ely_id = player["elyId"]
+    assert client.get("/api/launcher/panel/bans", headers=headers).json()["players"] == []
+
+    client.post(
+        f"/api/launcher/panel/players/{ely_id}/ban",
+        json={"banned": True, "reason": "Список"},
+        headers=headers,
+    )
+    data = client.get("/api/launcher/panel/bans", headers=headers).json()
+    assert [p["username"] for p in data["players"]] == ["ListBan"]
+    # Бан игрока зеркалился на его установку.
+    assert [l["launcher_id"] for l in data["launchers"]] == ["launcher-uuid-0130"]
+
+    # Разбан из бан-листа (кнопка у установки) снимает обе записи.
+    client.post(
+        "/api/launcher/panel/launchers/ban",
+        json={"launcherId": "launcher-uuid-0130", "banned": False},
+        headers=headers,
+    )
+    data = client.get("/api/launcher/panel/bans", headers=headers).json()
+    assert data["players"] == []
+    assert data["launchers"] == []
+
+
 # ---------------------------------------------------------------------------
 # Панель: вход, статистика, монеты, промокоды, кейсы
 # ---------------------------------------------------------------------------
