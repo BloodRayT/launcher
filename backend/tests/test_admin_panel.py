@@ -756,6 +756,116 @@ def test_admin_users_reject_weak_login(client: TestClient, db, admin_token: str)
 
 
 # ---------------------------------------------------------------------------
+# Безопасность: хэш главного пароля, журнал входов, сброс по ссылке
+# ---------------------------------------------------------------------------
+
+
+def test_master_password_file_can_be_hash(password_file, db) -> None:
+    """Файл главного пароля может хранить PBKDF2-хэш вместо открытого текста."""
+    stored = admin_panel._hash_password("Hashed-Secret-123")
+    with open(password_file, "w", encoding="utf-8") as handle:
+        handle.write(stored + "\n")
+    client = TestClient(backend.app, client=("127.0.0.1", 50001))
+    # Открытый текст старого пароля больше не подходит.
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": ADMIN_PASS}).status_code == 401
+    ok = client.post("/api/launcher/panel/login", json={"password": "Hashed-Secret-123"})
+    assert ok.status_code == 200
+    # В файле нет открытого текста — только хэш.
+    with open(password_file, "r", encoding="utf-8") as handle:
+        assert "Hashed-Secret-123" not in handle.read()
+
+
+def test_security_events_log_failed_logins(client: TestClient, db, admin_token: str) -> None:
+    """Неудачные входы попадают в журнал безопасности; он виден админу."""
+    admin_panel.LOGIN_LIMIT = 100
+    client.post("/api/launcher/panel/login", json={"password": "totally-wrong"})
+    client.post("/api/launcher/panel/login", json={"login": "ghost", "password": "whatever-123"})
+    headers = {"authorization": f"Bearer {admin_token}"}
+    events = client.get("/api/launcher/panel/security-events", headers=headers)
+    assert events.status_code == 200
+    names = [e["event"] for e in events.json()["events"]]
+    assert "master_login_failed" in names
+    assert "admin_login_failed" in names
+    assert "login_ok" in names
+    # Без сессии журнал недоступен.
+    assert client.get("/api/launcher/panel/security-events").status_code == 401
+
+
+def test_admin_reset_link_one_time(client: TestClient, db, admin_token: str) -> None:
+    """Одноразовая ссылка сброса: выдаёт master, использует сам админ, повторно — нельзя."""
+    admin_panel.LOGIN_LIMIT = 100
+    headers = {"authorization": f"Bearer {admin_token}"}
+    created = client.post("/api/launcher/panel/admins",
+                          json={"login": "linker", "password": "First-Pass-123"}, headers=headers)
+    user_id = created.json()["admin"]["id"]
+
+    # Ссылку выдаёт только master.
+    forbidden = client.post(f"/api/launcher/panel/admins/{user_id}/reset-link",
+                            headers={"authorization": "Bearer bogus"})
+    assert forbidden.status_code == 401
+    issued = client.post(f"/api/launcher/panel/admins/{user_id}/reset-link", headers=headers)
+    assert issued.status_code == 200
+    body = issued.json()
+    token, link = body["token"], body["link"]
+    assert "reset=" in link
+
+    # Смена пароля по ссылке (публичный эндпоинт, без сессии).
+    reset = client.post("/api/launcher/panel/reset-password",
+                        json={"token": token, "password": "Second-Pass-456"})
+    assert reset.status_code == 200
+    # Старый пароль больше не работает, новый — да.
+    assert client.post("/api/launcher/panel/login",
+                       json={"login": "linker", "password": "First-Pass-123"}).status_code == 401
+    assert client.post("/api/launcher/panel/login",
+                       json={"login": "linker", "password": "Second-Pass-456"}).status_code == 200
+
+    # Повторное использование той же ссылки — отказ.
+    again = client.post("/api/launcher/panel/reset-password",
+                        json={"token": token, "password": "Third-Pass-789"})
+    assert again.status_code == 400
+    # Мусорный токен — отказ.
+    bad = client.post("/api/launcher/panel/reset-password",
+                      json={"token": "x" * 43, "password": "Fourth-Pass-123"})
+    assert bad.status_code == 400
+    # Новая ссылка гасит старую невыданную: выдаём ещё раз и используем.
+    issued2 = client.post(f"/api/launcher/panel/admins/{user_id}/reset-link", headers=headers)
+    assert issued2.status_code == 200
+    ok2 = client.post("/api/launcher/panel/reset-password",
+                      json={"token": issued2.json()["token"], "password": "Fifth-Pass-123"})
+    assert ok2.status_code == 200
+
+
+def test_master_password_change_invalidates_sessions(client: TestClient, db, password_file) -> None:
+    """Смена главного пароля: старая сессия гаснет, файл хранит новый хэш."""
+    admin_panel.LOGIN_LIMIT = 100
+    login = client.post("/api/launcher/panel/login", json={"password": ADMIN_PASS})
+    assert login.status_code == 200
+    headers = {"authorization": f"Bearer {login.json()['token']}"}
+
+    bad = client.post("/api/launcher/panel/master-password",
+                      json={"current": "wrong-pass", "new_password": "Brand-New-12345"},
+                      headers=headers)
+    assert bad.status_code == 403
+
+    ok = client.post("/api/launcher/panel/master-password",
+                     json={"current": ADMIN_PASS, "new_password": "Brand-New-12345"},
+                     headers=headers)
+    assert ok.status_code == 200
+    # Старая сессия недействительна (мастер-подпись считается от нового значения файла).
+    assert client.get("/api/launcher/panel/me", headers=headers).status_code == 401
+    # В файле — хэш, открытого текста нет.
+    with open(password_file, "r", encoding="utf-8") as handle:
+        content = handle.read()
+    assert content.startswith("#") and "pbkdf2$" in content
+    assert ADMIN_PASS not in content and "Brand-New-12345" not in content
+    # Вход по новому паролю работает.
+    assert client.post("/api/launcher/panel/login",
+                       json={"password": "Brand-New-12345"}).status_code == 200
+    assert client.post("/api/launcher/panel/login", json={"password": ADMIN_PASS}).status_code == 401
+
+
+# ---------------------------------------------------------------------------
 # Кейсы: управление из панели
 # ---------------------------------------------------------------------------
 

@@ -65,6 +65,11 @@ ROLES = ("helper", "builder", "modder", "tester", "creator", "admin")
 _write_limiter = security.RateLimiter(120, 60.0)
 # Обращения: не больше 10 с адреса в минуту.
 _feedback_limiter = security.RateLimiter(10, 60.0)
+# Сброс пароля по одноразовой ссылке: ссылка живёт 30 минут, попыток — 10 в 5 минут.
+RESET_TOKEN_TTL_SECONDS = 30 * 60
+_reset_limiter = security.RateLimiter(10, 300.0)
+# Журнал безопасности: храним последние записи, старшие удаляются.
+SECURITY_EVENTS_KEEP = 5000
 _attempts: dict = {}
 _attempts_lock = threading.Lock()
 
@@ -155,8 +160,43 @@ def _verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(calc.hex(), digest)
 
 
+def _master_matches(entered: str, stored: str) -> bool:
+    """Главный пароль: файл может хранить и открытый текст (старый формат), и pbkdf2-хэш."""
+    if stored.startswith("pbkdf2$"):
+        return _verify_password(entered, stored)
+    return hmac.compare_digest(entered.encode("utf-8"), stored.encode("utf-8"))
+
+
+def _write_password_file(value: str) -> None:
+    """Атомарно записывает новый главный пароль (хэш) в ADMIN_PASSWORD_FILE."""
+    tmp = PASSWORD_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(f"# Главный пароль админ-панели (PBKDF2-хэш; формат pbkdf2$соль$хэш).\n{value}\n")
+    os.replace(tmp, PASSWORD_FILE)
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _log_security(address: str, event: str, detail: str = "") -> None:
+    """Пишет событие в журнал безопасности (неудачные входы, лимиты, сбросы паролей).
+
+    Ошибка записи журнала не должна ломать основной поток — глотаем и живём дальше.
+    """
+    try:
+        with store.connect() as conn:
+            conn.execute(
+                "INSERT INTO security_events(ts, address, event, detail) VALUES(?, ?, ?, ?)",
+                (store.now(), (address or "")[:64], event[:64], detail[:200]),
+            )
+            conn.execute(
+                "DELETE FROM security_events WHERE id <= "
+                "(SELECT MAX(id) - ? FROM security_events)",
+                (SECURITY_EVENTS_KEEP,),
+            )
+    except Exception:  # noqa: BLE001 — журнал не критичен для работы панели.
+        pass
 
 
 def _sweep_sessions(conn) -> None:
@@ -354,6 +394,17 @@ class AdminUserActiveRequest(BaseModel):
     active: bool
 
 
+class MasterPasswordRequest(BaseModel):
+    current: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=10, max_length=256)
+
+
+class AdminResetRequest(BaseModel):
+    """Смена пароля доп. админа по одноразовой ссылке (ссылку выдаёт master)."""
+    token: str = Field(min_length=16, max_length=128)
+    password: str = Field(min_length=10, max_length=256)
+
+
 class TwoFaQrRequest(BaseModel):
     secret: str = Field(max_length=64)
 
@@ -494,8 +545,10 @@ class PingRequest(BaseModel):
 
 @panel_router.post("/login")
 def panel_login(payload: LoginRequest, request: Request):
-    allowed, retry_after = _allow_login(_client_address(request))
+    address = _client_address(request)
+    allowed, retry_after = _allow_login(address)
     if not allowed:
+        _log_security(address, "login_rate_limited", f"retry_after={retry_after}s")
         raise HTTPException(status_code=429,
                             detail=f"Слишком много попыток входа. Повторите через {retry_after} с.")
     password = _read_password()
@@ -507,10 +560,12 @@ def panel_login(payload: LoginRequest, request: Request):
         with store.connect() as conn:
             user = conn.execute("SELECT * FROM admin_users WHERE login = ?", (login,)).fetchone()
         if not user or not user["active"] or not _verify_password(payload.password, user["pass_hash"]):
+            _log_security(address, "admin_login_failed", f"login={login[:64]}")
             raise HTTPException(status_code=401, detail="Неверный логин или пароль.")
         subject, pass_hash = f"u{user['id']}", user["pass_hash"]
     else:
-        if not hmac.compare_digest(payload.password.encode("utf-8"), password.encode("utf-8")):
+        if not _master_matches(payload.password, password):
+            _log_security(address, "master_login_failed", "")
             raise HTTPException(status_code=401, detail="Неверный пароль.")
         subject, pass_hash = "master", ""
     # Второй фактор: если секрет 2FA настроен на сервере — без кода пускаем нельзя.
@@ -518,9 +573,12 @@ def panel_login(payload: LoginRequest, request: Request):
     if secret:
         if not payload.code.strip():
             # Код не введён: отдельный статус, чтобы клиент показал поле 2FA.
+            _log_security(address, "2fa_code_missing", subject)
             raise HTTPException(status_code=403, detail="Введите код из приложения-аутентификатора.")
         if not totp.verify(secret, payload.code):
+            _log_security(address, "2fa_failed", subject)
             raise HTTPException(status_code=401, detail="Неверный код 2FA.")
+    _log_security(address, "login_ok", subject)
     expires = int(time.time()) + TOKEN_TTL_SECONDS
     master_sig = _sign(password, expires) if subject == "master" else ""
     token = _create_session(subject, expires, pass_hash=pass_hash, master_sig=master_sig)
@@ -593,6 +651,103 @@ def panel_admins_password(
         )
     _kill_sessions(f"u{user_id}")
     return {"success": True}
+
+
+@panel_router.post("/admins/{user_id}/reset-link")
+def panel_admins_reset_link(
+    user_id: int, request: Request, identity: dict = Depends(require_admin)
+):
+    """Master выдаёт одноразовую ссылку сброса пароля доп. админу.
+
+    Ссылка живёт RESET_TOKEN_TTL_SECONDS, действует один раз; сам токен в БД
+    хранится хэшем. Предыдущие невыданные ссылки этого админа гасятся.
+    """
+    _require_master(identity)
+    address = security.client_address(request)
+    with store.connect() as conn:
+        if not conn.execute("SELECT 1 FROM admin_users WHERE id = ?", (user_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Администратор не найден.")
+        conn.execute("DELETE FROM admin_reset_tokens WHERE user_id = ? AND used = 0", (user_id,))
+        token = secrets.token_urlsafe(32)
+        expires = store.now() + RESET_TOKEN_TTL_SECONDS
+        conn.execute(
+            "INSERT INTO admin_reset_tokens(user_id, token_hash, created, expires, used)"
+            " VALUES(?, ?, ?, ?, 0)",
+            (user_id, _token_hash(token), store.now(), expires),
+        )
+    _log_security(address, "reset_link_issued", f"user_id={user_id} by={identity['login']}")
+    base = str(request.base_url).rstrip("/")
+    return {
+        "token": token,
+        "link": f"{base}/api/launcher/panel/ui?reset={token}",
+        "expiresIn": RESET_TOKEN_TTL_SECONDS,
+    }
+
+
+@public_router.post("/panel/reset-password")
+def public_reset_password(payload: AdminResetRequest, request: Request):
+    """Смена пароля доп. админа по одноразовой ссылке (публичный, с лимитом)."""
+    address = security.client_address(request)
+    if not _reset_limiter.allow(address):
+        raise HTTPException(status_code=429, detail="Слишком много попыток. Повторите позже.")
+    token_hash = _token_hash(payload.token)
+    with store.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM admin_reset_tokens WHERE token_hash = ?", (token_hash,)
+        ).fetchone()
+        now = store.now()
+        if not row or row["used"] or row["expires"] <= now:
+            _log_security(address, "reset_token_bad", "")
+            raise HTTPException(status_code=400, detail="Ссылка недействительна или истекла.")
+        user = conn.execute(
+            "SELECT id, login, active FROM admin_users WHERE id = ?", (row["user_id"],)
+        ).fetchone()
+        if not user or not user["active"]:
+            raise HTTPException(status_code=400, detail="Учётка неактивна или удалена.")
+        conn.execute(
+            "UPDATE admin_users SET pass_hash = ? WHERE id = ?",
+            (_hash_password(payload.password), row["user_id"]),
+        )
+        conn.execute("UPDATE admin_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
+    _kill_sessions(f"u{row['user_id']}")
+    _log_security(address, "reset_password_done", f"user_id={row['user_id']} login={user['login']}")
+    return {"success": True}
+
+
+@panel_router.post("/master-password")
+def panel_master_password(
+    payload: MasterPasswordRequest, request: Request, identity: dict = Depends(require_admin)
+):
+    """Смена главного пароля: новый записывается в файл как PBKDF2-хэш.
+
+    Старые сессии master автоматически гаснут — master_sig считается от значения
+    файла, а оно меняется.
+    """
+    _require_master(identity)
+    address = security.client_address(request)
+    stored = _read_password()
+    if not stored or not _master_matches(payload.current, stored):
+        _log_security(address, "master_password_failed", "неверный текущий пароль")
+        raise HTTPException(status_code=403, detail="Неверный текущий пароль.")
+    if _master_matches(payload.new_password, stored):
+        raise HTTPException(status_code=400, detail="Новый пароль совпадает с текущим.")
+    _write_password_file(_hash_password(payload.new_password))
+    _log_security(address, "master_password_changed", "")
+    return {"success": True}
+
+
+@panel_router.get("/security-events")
+def panel_security_events(
+    limit: int = 100, _: dict = Depends(require_admin)
+):
+    """Журнал безопасности: входы, неудачные попытки, лимиты, сбросы паролей."""
+    limit = max(1, min(limit, 500))
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT ts, address, event, detail FROM security_events ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return {"events": [dict(row) for row in rows]}
 
 
 @panel_router.post("/admins/{user_id}/active")

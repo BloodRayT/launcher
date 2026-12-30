@@ -136,6 +136,25 @@ CREATE TABLE IF NOT EXISTS launchers(
   ban_reason TEXT NOT NULL DEFAULT '',
   ban_expires INTEGER NOT NULL DEFAULT 0
 );
+-- Одноразовые ссылки сброса пароля доп. администраторов: токен хранится хэшем,
+-- живёт RESET_TOKEN_TTL_SECONDS, используется один раз (used=1).
+CREATE TABLE IF NOT EXISTS admin_reset_tokens(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL,
+  created INTEGER NOT NULL,
+  expires INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);
+-- Журнал безопасности: неудачные и успешные входы в админ-панель, срабатывания
+-- лимитов, сбросы паролей. Хранятся последние N записей (старые удаляются).
+CREATE TABLE IF NOT EXISTS security_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  event TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS idx_visits_day ON player_visits(day);
 CREATE INDEX IF NOT EXISTS idx_tx_player ON transactions(ely_id, id);
 CREATE INDEX IF NOT EXISTS idx_players_last_seen ON players(last_seen);
