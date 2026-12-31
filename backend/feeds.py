@@ -8,6 +8,8 @@ from typing import Any, Callable, Optional
 
 import httpx
 
+import store
+
 logger = logging.getLogger("fenixcraft.feeds")
 
 NEWS_TTL_SECONDS = 300
@@ -95,12 +97,39 @@ def fetch_vk_posts(token: str) -> list:
     return [vk_post_to_card(post) for post in body["response"]["items"]]
 
 
+def fetch_admin_news() -> list:
+    """Новости из таблицы `news` — создаются в админ-панели. SQLite локальный, кэш не нужен."""
+    try:
+        with store.connect() as conn:
+            rows = conn.execute(
+                "SELECT kind, title, text, updated FROM news ORDER BY updated DESC LIMIT 10"
+            ).fetchall()
+    except Exception as error:  # лента не должна падать из-за БД
+        logger.warning("Admin news read failed: %s", type(error).__name__)
+        return []
+    cards = []
+    for kind, title, text, updated in rows:
+        published = datetime.fromtimestamp(int(updated), tz=timezone.utc)
+        cards.append(
+            {
+                "tag": "новость" if kind == "launcher" else kind,
+                "title": (title or "").strip()[:TITLE_LENGTH] or "FenixCraft",
+                "text": (text or "").strip(),
+                "date": published.strftime("%d.%m.%Y"),
+                "image": "",
+                "url": "",
+            }
+        )
+    return cards
+
+
 def get_news() -> dict:
+    """Лента из двух источников: новости админ-панели + стена ВК (если задан VK_TOKEN)."""
+    posts = fetch_admin_news()
     token = os.getenv("VK_TOKEN", "").strip()
-    if not token:
-        return {"success": False, "posts": []}
-    posts = news_cache.get(lambda: fetch_vk_posts(token), fallback=[])
-    return {"success": bool(posts), "posts": posts}
+    if token:
+        posts.extend(news_cache.get(lambda: fetch_vk_posts(token), fallback=[]))
+    return {"success": bool(posts), "posts": posts[:12]}
 
 
 class TwitchToken:

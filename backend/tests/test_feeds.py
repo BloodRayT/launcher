@@ -26,6 +26,13 @@ def clean_caches() -> Iterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_admin_news(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """По умолчанию админ-новости пусты; тесты слияния включают их явно."""
+    monkeypatch.setattr(feeds, "fetch_admin_news", lambda: [])
+    yield
+
+
 def use_transport(
     monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
 ) -> None:
@@ -65,6 +72,34 @@ def test_news_without_a_token_reports_no_data(
     monkeypatch.delenv("VK_TOKEN", raising=False)
 
     assert client.get("/api/launcher/news").json() == {"success": False, "posts": []}
+
+
+def test_admin_news_merge_with_vk(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Новости админ-панели идут первыми, затем посты ВК."""
+    monkeypatch.setenv("VK_TOKEN", SECRET_TOKEN)
+    admin_card = {
+        "tag": "ивент",
+        "title": "Ивент выходного дня",
+        "text": "Приходите на арену",
+        "date": "01.01.2026",
+        "image": "",
+        "url": "",
+    }
+    monkeypatch.setattr(feeds, "fetch_admin_news", lambda: [admin_card])
+    use_transport(
+        monkeypatch,
+        lambda request: httpx.Response(200, json={"response": {"items": [
+            {"id": 7, "owner_id": -100, "date": 1700000000, "text": "Пост ВК"}
+        ]}}),
+    )
+
+    body = client.get("/api/launcher/news").json()
+
+    assert body["success"] is True
+    assert body["posts"][0] == admin_card
+    assert body["posts"][1]["tag"] == "VK.RU/FENIXCRAFT"
 
 
 def test_news_become_cards_and_the_token_stays_private(
