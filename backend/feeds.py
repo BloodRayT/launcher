@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 import httpx
 
 import store
+from admin_panel import PUBLIC_API_BASE
 
 logger = logging.getLogger("fenixcraft.feeds")
 
@@ -102,13 +103,13 @@ def fetch_admin_news() -> list:
     try:
         with store.connect() as conn:
             rows = conn.execute(
-                "SELECT kind, title, text, updated FROM news ORDER BY updated DESC LIMIT 10"
+                "SELECT id, kind, title, text, updated, image FROM news ORDER BY updated DESC LIMIT 10"
             ).fetchall()
     except Exception as error:  # лента не должна падать из-за БД
         logger.warning("Admin news read failed: %s", type(error).__name__)
         return []
     cards = []
-    for kind, title, text, updated in rows:
+    for news_id, kind, title, text, updated, image in rows:
         published = datetime.fromtimestamp(int(updated), tz=timezone.utc)
         cards.append(
             {
@@ -116,7 +117,8 @@ def fetch_admin_news() -> list:
                 "title": (title or "").strip()[:TITLE_LENGTH] or "FenixCraft",
                 "text": (text or "").strip(),
                 "date": published.strftime("%d.%m.%Y"),
-                "image": "",
+                # Баннер над новостью; пусто — лаунчер покажет стандартную картинку.
+                "image": f"{PUBLIC_API_BASE}/news/{news_id}/image" if image else "",
                 "url": "",
             }
         )

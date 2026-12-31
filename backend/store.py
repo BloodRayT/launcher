@@ -87,7 +87,9 @@ CREATE TABLE IF NOT EXISTS news(
   title TEXT NOT NULL,
   text TEXT NOT NULL,
   created INTEGER NOT NULL,
-  updated INTEGER NOT NULL
+  updated INTEGER NOT NULL,
+  -- Баннер-картинка новости (файл в data/news/); пусто — стандартная картинка.
+  image TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS feedback(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -283,6 +285,9 @@ def init() -> None:
         fb_columns = {row["name"] for row in conn.execute("PRAGMA table_info(feedback)")}
         if "launcher_id" not in fb_columns:
             conn.execute("ALTER TABLE feedback ADD COLUMN launcher_id TEXT NOT NULL DEFAULT ''")
+        news_columns = {row["name"] for row in conn.execute("PRAGMA table_info(news)")}
+        if "image" not in news_columns:
+            conn.execute("ALTER TABLE news ADD COLUMN image TEXT NOT NULL DEFAULT ''")
 
 
 def get_player(conn: sqlite3.Connection, ely_id: str) -> dict | None:

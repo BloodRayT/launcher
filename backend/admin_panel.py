@@ -64,6 +64,8 @@ ROLES = ("helper", "builder", "modder", "tester", "creator", "admin")
 # Картинки ивентов: файл в data/events/ (записываемый том), раздаётся через
 # /events/{id}/image. Мост наград на VDS ходит за предметами по токену.
 EVENTS_DIR = os.getenv("ADMIN_EVENTS_DIR", os.path.join(BASE_DIR, "data", "events"))
+# Баннеры новостей: файл в data/news/, раздаётся через /news/{id}/image.
+NEWS_DIR = os.getenv("ADMIN_NEWS_DIR", os.path.join(BASE_DIR, "data", "news"))
 MAX_EVENT_IMAGE_BYTES = 4 * 1024 * 1024
 EVENTS_BRIDGE_TOKEN = os.getenv("EVENTS_BRIDGE_TOKEN", "")
 
@@ -1608,10 +1610,49 @@ def admin_news_save(payload: NewsRequest, _: None = Depends(require_admin)):
     return {"success": True, "id": news_id}
 
 
+def _news_image_file(news_id: int, image: str) -> str:
+    """Путь к файлу баннера новости; пустая строка, если файла нет."""
+    if not image:
+        return ""
+    path = os.path.join(NEWS_DIR, os.path.basename(image))
+    return path if os.path.isfile(path) else ""
+
+
+@router.post("/news/{news_id}/image")
+def admin_news_image(news_id: int, payload: EventImageRequest, _: None = Depends(require_admin)):
+    """Загрузить баннер новости (картинка над текстом в ленте лаунчера)."""
+    raw, ext = _decode_event_image(payload.data)
+    with store.connect() as conn:
+        row = conn.execute("SELECT image FROM news WHERE id = ?", (news_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Новость не найдена.")
+        os.makedirs(NEWS_DIR, exist_ok=True)
+        name = f"news-{news_id}.{ext}"
+        with open(os.path.join(NEWS_DIR, name), "wb") as fh:
+            fh.write(raw)
+        conn.execute(
+            "UPDATE news SET image = ?, updated = ? WHERE id = ?", (name, store.now(), news_id)
+        )
+    old = _news_image_file(news_id, row["image"] or "")
+    if old and os.path.basename(old) != name:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return {"success": True, "imageUrl": f"{PUBLIC_API_BASE}/news/{news_id}/image"}
+
+
 @router.delete("/news/{news_id}")
 def admin_news_delete(news_id: int, _: None = Depends(require_admin)):
     with store.connect() as conn:
+        row = conn.execute("SELECT image FROM news WHERE id = ?", (news_id,)).fetchone()
         conn.execute("DELETE FROM news WHERE id = ?", (news_id,))
+    old = _news_image_file(news_id, (row["image"] if row else "") or "")
+    if old:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
     return {"success": True}
 
 
@@ -1888,6 +1929,16 @@ def public_event_image(event_id: int):
     with store.connect() as conn:
         row = conn.execute("SELECT image FROM events WHERE id = ?", (event_id,)).fetchone()
     path = _event_image_file(event_id, (row["image"] if row else "") or "")
+    if not path:
+        raise HTTPException(status_code=404, detail="Картинка не найдена.")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@public_router.get("/news/{news_id}/image")
+def public_news_image(news_id: int):
+    with store.connect() as conn:
+        row = conn.execute("SELECT image FROM news WHERE id = ?", (news_id,)).fetchone()
+    path = _news_image_file(news_id, (row["image"] if row else "") or "")
     if not path:
         raise HTTPException(status_code=404, detail="Картинка не найдена.")
     return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
