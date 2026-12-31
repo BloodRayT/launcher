@@ -185,6 +185,55 @@ CREATE TABLE IF NOT EXISTS security_events(
   event TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT ''
 );
+-- Социалка: друзья и блокировка (по строке на направление).
+CREATE TABLE IF NOT EXISTS friends(
+  ely_id TEXT NOT NULL,
+  friend_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created INTEGER NOT NULL,
+  PRIMARY KEY (ely_id, friend_id)
+);
+CREATE TABLE IF NOT EXISTS blocks(
+  ely_id TEXT NOT NULL,
+  blocked_id TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (ely_id, blocked_id)
+);
+-- Кланы: tag — префикс в чате, на табличке и в лаунчере.
+CREATE TABLE IF NOT EXISTS clans(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  tag TEXT NOT NULL UNIQUE,
+  leader_id TEXT NOT NULL,
+  created INTEGER NOT NULL
+);
+-- rank: 0 — боец, 1 — куратор (приглашает/кикает); глава — clans.leader_id.
+CREATE TABLE IF NOT EXISTS clan_members(
+  clan_id INTEGER NOT NULL,
+  ely_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  rank INTEGER NOT NULL DEFAULT 0,
+  joined INTEGER NOT NULL,
+  PRIMARY KEY (clan_id, ely_id)
+);
+CREATE TABLE IF NOT EXISTS clan_invites(
+  clan_id INTEGER NOT NULL,
+  ely_id TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (clan_id, ely_id)
+);
+-- Чат: room "all" — общий, "clan" — только своим кланом (clan_id).
+CREATE TABLE IF NOT EXISTS chat_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room TEXT NOT NULL DEFAULT 'all',
+  clan_id INTEGER NOT NULL DEFAULT 0,
+  ely_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  tag TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_room ON chat_messages(room, clan_id, id);
 CREATE INDEX IF NOT EXISTS idx_visits_day ON player_visits(day);
 CREATE INDEX IF NOT EXISTS idx_tx_player ON transactions(ely_id, id);
 CREATE INDEX IF NOT EXISTS idx_players_last_seen ON players(last_seen);

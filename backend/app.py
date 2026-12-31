@@ -14,6 +14,7 @@ import admin_panel
 import feeds
 import security
 import skins
+import social
 import theme_editor
 import updates
 
@@ -80,6 +81,7 @@ app.include_router(admin_panel.panel_router)
 app.include_router(admin_panel.router)
 app.include_router(admin_panel.economy_router)
 app.include_router(admin_panel.public_router)
+app.include_router(social.router)
 
 def sha256_of_file(filepath: str) -> str:
     h = hashlib.sha256()
