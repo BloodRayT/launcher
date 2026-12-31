@@ -77,11 +77,14 @@ def verify(token: str) -> dict:
     return claims
 
 
-def identity(token: str) -> dict:
+def identity(token: str, nick_hint: str = "") -> dict:
     """Личность игрока по токену: {"elyId", "username"}.
 
     Точные имена полей в JWT Ely.by могут отличаться — перебираем типовые
     варианты; идентификатор обязателен, ник подставляется из UUID.
+    `nick_hint` — ник из заголовка X-Player-Nick: лаунчер знает настоящий ник
+    из профиля Ely.by и присылает его, когда в JWT поля нет (иначе получился
+    бы фолбэк «Игрок…»). Значение проверяется по NICK_RE — мусор не принимаем.
     """
     claims = verify(token)
     ely_id = _pick(claims, "sub", "uuid", "ely_id", "account_id", "user_id", "id", "userId")
@@ -95,7 +98,10 @@ def identity(token: str) -> dict:
             detail="Токен Ely.by не содержит аккаунт — обновите лаунчер до версии с серверной экономикой.",
         )
     if not username:
-        username = f"Игрок{ely_id[:8]}"
+        if nick_hint and NICK_RE.fullmatch(nick_hint):
+            username = nick_hint
+        else:
+            username = f"Игрок{ely_id[:8]}"
     return {"elyId": ely_id[:64], "username": username[:32], "account": "ely"}
 
 
@@ -138,7 +144,7 @@ def resolve_identity(request: Request) -> dict:
     """
     token = token_from_request(request)
     if token:
-        return identity(token)
+        return identity(token, request.headers.get("x-player-nick", "").strip())
     nick = request.headers.get("x-offline-nick", "").strip()
     if nick:
         return offline_identity(nick)
