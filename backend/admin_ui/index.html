@@ -1266,7 +1266,7 @@ async function renderNews() {
     newsCache[n.id] = n;
     return `
     <div class="fb-card">
-      <div class="row"><span class="badge ember">${esc(n.kind)}</span><b>${esc(n.title)}</b>
+      <div class="row"><span class="badge ember">${esc(n.kind)}</span>${n.image ? '<span class="badge">баннер</span>' : ""}<b>${esc(n.title)}</b>
         <span class="muted small">${fmtTime(n.updated)}</span><div class="grow"></div>
         <button class="btn-sm btn-ghost" onclick="editNewsById(${n.id})">Изменить</button>
         <button class="btn-sm btn-danger" onclick="delNews(${n.id})">✕</button></div>
@@ -1300,6 +1300,17 @@ async function renderNews() {
 }
 
 function editNewsById(id) { editNews(newsCache[id] || null); }
+function newsBannerPreview(input) {
+  const f = input.files && input.files[0];
+  const img = $("#nwPreview");
+  if (!f) { img.style.display = "none"; return; }
+  if (f.size > 4 * 1024 * 1024) {
+    toast("Картинка больше 4 МБ — уменьшите файл.", "err");
+    input.value = ""; img.style.display = "none"; return;
+  }
+  img.src = URL.createObjectURL(f);
+  img.style.display = "block";
+}
 
 function editNews(n) {
   const it = n || { kind: "launcher", title: "", text: "" };
@@ -1310,6 +1321,10 @@ function editNews(n) {
       <label>Тип<input id="nwKind" value="${esc(it.kind)}" maxlength="16" placeholder="launcher / server / event"></label>
       <label class="wide">Заголовок<input id="nwTitle" value="${esc(it.title)}" required maxlength="120"></label>
       <label class="wide">Текст<textarea id="nwText" rows="6" required maxlength="4000">${esc(it.text)}</textarea></label>
+      <label class="wide">Баннер-картинка (необязательно, до 4 МБ)
+        <input type="file" id="nwBanner" accept="image/png,image/jpeg,image/webp" onchange="newsBannerPreview(this)">
+        <img id="nwPreview" src="${n && n.image ? API + "/news/" + n.id + "/image" : ""}" alt="" style="max-width:160px;max-height:120px;display:${n && n.image ? "block" : "none"};border-radius:8px;margin-top:6px">
+      </label>
       <div class="wide row"><button class="btn-primary" type="submit">Сохранить</button>
         <button class="btn-ghost" type="button" onclick="closeModal()">Отмена</button></div>
     </form>`);
@@ -1320,7 +1335,22 @@ async function saveNews(e, id) {
   const body = { id: id || null, kind: $("#nwKind").value.trim() || "launcher",
     title: $("#nwTitle").value.trim(), text: $("#nwText").value };
   try {
-    await api("/admin/news", { method: "POST", body });
+    const saved = await api("/admin/news", { method: "POST", body });
+    const newsId = (saved && saved.id) || id;
+    const file = $("#nwBanner").files && $("#nwBanner").files[0];
+    if (file && newsId) {
+      try {
+        const data = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result));
+          r.onerror = rej;
+          r.readAsDataURL(file);
+        });
+        await api(`/admin/news/${newsId}/image`, { method: "POST", body: { data } });
+      } catch (err) {
+        toast("Новость сохранена, но баннер не загружен: " + err.message, "err");
+      }
+    }
     toast("Новость сохранена.");
     closeModal();
     switchTab("news");
