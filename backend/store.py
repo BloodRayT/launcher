@@ -101,6 +101,36 @@ CREATE TABLE IF NOT EXISTS feedback(
   done INTEGER NOT NULL DEFAULT 0,
   reply TEXT NOT NULL DEFAULT ''
 );
+-- Ивенты: карточка с картинкой (файл в data/events/), текстом и призом.
+-- prize_item — ID предмета Minecraft для выдачи на игровом сервере (пусто =
+-- только монеты); выдача предмета ставится в очередь для моста на VDS.
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  image TEXT NOT NULL DEFAULT '',
+  prize_coins INTEGER NOT NULL DEFAULT 0,
+  prize_item TEXT NOT NULL DEFAULT '',
+  prize_qty INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL
+);
+-- Участие в ивентах: joined — активное участие (leave не стирает запись,
+-- чтобы история призов оставалась), granted — приз выдан админом,
+-- item_given — предмет доставлен мостом на игровому сервере.
+CREATE TABLE IF NOT EXISTS event_joins(
+  event_id INTEGER NOT NULL,
+  ely_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  joined INTEGER NOT NULL DEFAULT 0,
+  granted INTEGER NOT NULL DEFAULT 0,
+  coins_given INTEGER NOT NULL DEFAULT 0,
+  item_given INTEGER NOT NULL DEFAULT 0,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (event_id, ely_id)
+);
 -- Дополнительные администраторы панели (главный — пароль из ADMIN_PASSWORD_FILE,
 -- здесь только выданные доверенным людям учётки).
 CREATE TABLE IF NOT EXISTS admin_users(

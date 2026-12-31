@@ -25,6 +25,7 @@ def db(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(admin_panel, "TOTP_FILE", str(tmp_path / "totp.key"))
     monkeypatch.setattr(admin_panel, "COSMETICS_FILE", str(tmp_path / "cosmetics.json"))
     monkeypatch.setattr(admin_panel, "COSMETICS_DIR", str(tmp_path / "cosmetics"))
+    monkeypatch.setattr(admin_panel, "EVENTS_DIR", str(tmp_path / "events"))
     admin_panel.init_db()
     return store
 
@@ -1073,3 +1074,197 @@ def test_feedback_rejects_bad_launcher_id(client: TestClient, db) -> None:
     # Слишком короткий текст отклоняется моделью.
     assert client.post("/api/launcher/feedback",
                        json={"text": "я"}, headers={"x-offline-nick": "AnonNick"}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Ивенты: CRUD админки, карточки для лаунчера, участие, призы, мост наград
+# ---------------------------------------------------------------------------
+
+
+def _tiny_png() -> bytes:
+    """Миниатюрный PNG: достаточно магии байтов для проверки загрузки."""
+    return b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+
+def _create_event(client: TestClient, admin_token: str, **over) -> int:
+    payload = {
+        "title": "Зимний ивент",
+        "subtitle": "Мастерская феникса",
+        "text": "Собери подарки в снежной мастерской.",
+        "prizeCoins": 500,
+        "prizeItem": "minecraft:diamond",
+        "prizeQty": 2,
+    }
+    payload.update(over)
+    response = client.post(
+        "/api/launcher/admin/events", json=payload,
+        headers={"authorization": f"Bearer {admin_token}"},
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def test_event_crud_and_public_list(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    assert client.get("/api/launcher/events").json()["events"] == []
+
+    event_id = _create_event(client, admin_token)
+    listing = client.get("/api/launcher/admin/events", headers=headers).json()
+    assert [e["id"] for e in listing["events"]] == [event_id]
+    assert listing["events"][0]["participants"] == 0
+
+    public = client.get("/api/launcher/events").json()
+    assert public["available"] is True
+    assert public["events"][0]["title"] == "Зимний ивент"
+    assert public["events"][0]["imageUrl"] == ""
+    assert public["events"][0]["joined"] is False
+
+    # Неактивный ивент не виден публично.
+    client.post(
+        "/api/launcher/admin/events",
+        json={"id": event_id, "title": "Зимний ивент", "active": False},
+        headers=headers,
+    )
+    assert client.get("/api/launcher/events").json()["events"] == []
+
+
+def test_event_image_upload_and_serve(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    event_id = _create_event(client, admin_token, prizeItem="")
+    raw = _tiny_png()
+    uploaded = client.post(
+        f"/api/launcher/admin/events/{event_id}/image",
+        json={"data": "data:image/png;base64," + base64.b64encode(raw).decode()},
+        headers=headers,
+    )
+    assert uploaded.status_code == 200
+    assert uploaded.json()["imageUrl"].endswith(f"/events/{event_id}/image")
+
+    served = client.get(f"/api/launcher/events/{event_id}/image")
+    assert served.status_code == 200
+    assert served.content.startswith(b"\x89PNG")
+    assert client.get("/api/launcher/events").json()["events"][0]["imageUrl"] != ""
+
+    # Мусор в base64 отклоняется (длина проходит min_length, но decode падает).
+    bad = client.post(
+        f"/api/launcher/admin/events/{event_id}/image",
+        json={"data": "это точно не base64!!! и длиннее 16 символов"},
+        headers=headers,
+    )
+    assert bad.status_code == 400
+
+
+def test_event_join_leave_and_prize(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    nick = {"x-offline-nick": "EventPlayer"}
+    player = _register_offline(client, "EventPlayer", "launcher-uuid-0200")
+    event_id = _create_event(client, admin_token, prizeCoins=500)
+
+    joined = client.post(f"/api/launcher/events/{event_id}/join", headers=nick)
+    assert joined.status_code == 200
+    assert joined.json()["joined"] is True
+    public = client.get("/api/launcher/events", headers=nick).json()["events"][0]
+    assert public["joined"] is True
+    assert public["participants"] == 1
+
+    participants = client.get(
+        f"/api/launcher/admin/events/{event_id}/participants", headers=headers
+    ).json()["participants"]
+    assert participants[0]["elyId"] == player["elyId"]
+    assert participants[0]["joined"] is True
+    assert participants[0]["granted"] is False
+
+    # Приз: монеты начисляются, повторная выдача отклоняется.
+    before = client.get("/api/launcher/economy/me", headers=nick).json()["coins"]
+    granted = client.post(
+        f"/api/launcher/admin/events/{event_id}/prize",
+        json={"elyId": player["elyId"]},
+        headers=headers,
+    )
+    assert granted.status_code == 200
+    assert granted.json()["coins"] == 500
+    after = client.get("/api/launcher/economy/me", headers=nick).json()["coins"]
+    assert after == before + 500
+    again = client.post(
+        f"/api/launcher/admin/events/{event_id}/prize",
+        json={"elyId": player["elyId"]},
+        headers=headers,
+    )
+    assert again.status_code == 409
+
+    # Leave не стирает историю: приз остаётся выданным.
+    left = client.post(f"/api/launcher/events/{event_id}/leave", headers=nick)
+    assert left.status_code == 200
+    wins = client.get("/api/launcher/events/wins", headers=nick).json()["wins"]
+    assert wins[0]["title"] == "Зимний ивент"
+    assert wins[0]["coins"] == 500
+
+
+def test_event_prize_requires_participation(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    player = _register_offline(client, "NoJoinNick", "launcher-uuid-0201")
+    event_id = _create_event(client, admin_token, prizeCoins=100)
+    missing = client.post(
+        f"/api/launcher/admin/events/{event_id}/prize",
+        json={"elyId": player["elyId"]},
+        headers=headers,
+    )
+    assert missing.status_code == 404
+
+
+def test_event_bridge_pending_and_done(client: TestClient, db, admin_token: str,
+                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    nick = {"x-offline-nick": "BridgePlayer"}
+    player = _register_offline(client, "BridgePlayer", "launcher-uuid-0202")
+    event_id = _create_event(client, admin_token, prizeCoins=0, prizeItem="minecraft:golden_apple")
+
+    # Токен моста не настроен — очередь закрыта (503).
+    monkeypatch.setattr(admin_panel, "EVENTS_BRIDGE_TOKEN", "")
+    assert client.get("/api/launcher/events/pending-items").status_code == 503
+
+    monkeypatch.setattr(admin_panel, "EVENTS_BRIDGE_TOKEN", "bridge-secret")
+
+    client.post(f"/api/launcher/events/{event_id}/join", headers=nick)
+    client.post(
+        f"/api/launcher/admin/events/{event_id}/prize",
+        json={"elyId": player["elyId"]},
+        headers=headers,
+    )
+
+    # Токен настроен, но не передан или неверен.
+    assert client.get("/api/launcher/events/pending-items").status_code == 403
+    assert client.get("/api/launcher/events/pending-items?token=wrong").status_code == 403
+
+    pending = client.get("/api/launcher/events/pending-items?token=bridge-secret").json()["items"]
+    assert pending == [{
+        "eventId": event_id,
+        "elyId": player["elyId"],
+        "username": "BridgePlayer",
+        "item": "minecraft:golden_apple",
+        "qty": 2,
+    }]
+
+    done = client.post("/api/launcher/events/items-done", json={
+        "token": "bridge-secret",
+        "items": [{"eventId": event_id, "elyId": player["elyId"]}],
+    })
+    assert done.status_code == 200
+    assert done.json()["done"] == 1
+    assert client.get("/api/launcher/events/pending-items?token=bridge-secret").json()["items"] == []
+
+
+def test_event_delete_removes_row_and_image(client: TestClient, db, admin_token: str) -> None:
+    headers = {"authorization": f"Bearer {admin_token}"}
+    event_id = _create_event(client, admin_token)
+    client.post(
+        f"/api/launcher/admin/events/{event_id}/image",
+        json={"data": base64.b64encode(_tiny_png()).decode()},
+        headers=headers,
+    )
+    deleted = client.delete(f"/api/launcher/admin/events/{event_id}", headers=headers)
+    assert deleted.status_code == 200
+    assert client.get("/api/launcher/admin/events", headers=headers).json()["events"] == []
+    assert client.get(f"/api/launcher/events/{event_id}/image").status_code == 404
+    # Файл картинки удалён вместе с ивентом.
+    assert os.listdir(admin_panel.EVENTS_DIR) == []

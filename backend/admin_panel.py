@@ -28,6 +28,7 @@ import time
 from collections import deque
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import ely_auth
@@ -60,6 +61,11 @@ COSMETIC_KINDS = ("avatar", "background", "frame", "icon")
 COSMETIC_RARITIES = ("common", "rare", "epic", "legendary")
 MAX_COSMETIC_IMAGE_BYTES = 512 * 1024
 ROLES = ("helper", "builder", "modder", "tester", "creator", "admin")
+# Картинки ивентов: файл в data/events/ (записываемый том), раздаётся через
+# /events/{id}/image. Мост наград на VDS ходит за предметами по токену.
+EVENTS_DIR = os.getenv("ADMIN_EVENTS_DIR", os.path.join(BASE_DIR, "data", "events"))
+MAX_EVENT_IMAGE_BYTES = 4 * 1024 * 1024
+EVENTS_BRIDGE_TOKEN = os.getenv("EVENTS_BRIDGE_TOKEN", "")
 
 # Записные эндпоинты экономики: не больше 120 запросов в минуту с адреса.
 _write_limiter = security.RateLimiter(120, 60.0)
@@ -511,6 +517,32 @@ class NewsRequest(BaseModel):
     kind: str = Field(default="launcher", max_length=16)
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=4000)
+
+
+class EventRequest(BaseModel):
+    id: int | None = None
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=4000)
+    prizeCoins: int = Field(default=0, ge=0, le=10_000_000)
+    # ID предмета Minecraft для выдачи на игровом сервере (пусто = только монеты).
+    prizeItem: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_:./-]*$")
+    prizeQty: int = Field(default=1, ge=0, le=64)
+    active: bool = True
+
+
+class EventImageRequest(BaseModel):
+    # base64 картинки, опционально с data:-префиксом (data:image/png;base64,...).
+    data: str = Field(min_length=16, max_length=6_000_000)
+
+
+class EventPrizeRequest(BaseModel):
+    elyId: str = Field(min_length=8, max_length=64)
+
+
+class EventItemsDoneRequest(BaseModel):
+    token: str = Field(min_length=8, max_length=200)
+    items: list[dict] = Field(default_factory=list, max_length=200)
 
 
 class FeedbackRequest(BaseModel):
@@ -1581,6 +1613,363 @@ def admin_news_delete(news_id: int, _: None = Depends(require_admin)):
     with store.connect() as conn:
         conn.execute("DELETE FROM news WHERE id = ?", (news_id,))
     return {"success": True}
+
+
+# ---------------------------------------------------------------------------
+# Ивенты: CRUD админки, публичные карточки, участие, призы и мост наград
+# ---------------------------------------------------------------------------
+
+
+def _event_image_file(event_id: int, image: str) -> str:
+    """Путь к файлу картинки ивента; пустая строка, если файла нет."""
+    if not image:
+        return ""
+    path = os.path.join(EVENTS_DIR, os.path.basename(image))
+    return path if os.path.isfile(path) else ""
+
+
+def _event_payload(row, participants: int | None = None, joined: bool | None = None) -> dict:
+    """Ряд события для ответа API: bool-флаги и абсолютный URL картинки."""
+    data = dict(row)
+    data["active"] = bool(data["active"])
+    data["imageUrl"] = f"{PUBLIC_API_BASE}/events/{data['id']}/image" if data.get("image") else ""
+    if participants is not None:
+        data["participants"] = participants
+    if joined is not None:
+        data["joined"] = joined
+    return data
+
+
+def _decode_event_image(data: str) -> tuple[bytes, str]:
+    """Base64 (опционально с data:-префиксом) → (байты, расширение) по магии байтов."""
+    payload = data.split(",", 1)[1] if data.startswith("data:") and "," in data else data
+    try:
+        raw = base64.b64decode(payload.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Картинка: неверный base64.") from exc
+    if not raw:
+        raise HTTPException(status_code=400, detail="Картинка: пустой файл.")
+    if len(raw) > MAX_EVENT_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=400, detail=f"Картинка: больше {MAX_EVENT_IMAGE_BYTES // (1024 * 1024)} МБ."
+        )
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return raw, "png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return raw, "jpg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return raw, "webp"
+    if raw.startswith(b"GIF87d") or raw.startswith(b"GIF89a"):
+        return raw, "gif"
+    raise HTTPException(
+        status_code=400, detail="Картинка: поддерживаются PNG, JPEG, WebP и GIF."
+    )
+
+
+def _require_bridge_token(token: str) -> None:
+    """Токен моста наград на VDS; если токен не настроен — раздел выключен."""
+    if not EVENTS_BRIDGE_TOKEN:
+        raise HTTPException(status_code=503, detail="Мост наград на сервере не настроен.")
+    if not hmac.compare_digest(token, EVENTS_BRIDGE_TOKEN):
+        raise HTTPException(status_code=403, detail="Неверный токен моста.")
+
+
+def _identity_or_none(request: Request) -> dict | None:
+    """Личность запроса без ошибки: None для анонима (публичные списки)."""
+    try:
+        return ely_auth.resolve_identity(request)
+    except HTTPException:
+        return None
+
+
+@router.get("/events")
+def admin_events_list(_: None = Depends(require_admin)):
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM events ORDER BY created DESC, id DESC LIMIT 100"
+        ).fetchall()
+        events = []
+        for row in rows:
+            participants = conn.execute(
+                "SELECT COUNT(*) AS n FROM event_joins WHERE event_id = ? AND joined = 1",
+                (row["id"],),
+            ).fetchone()["n"]
+            events.append(_event_payload(row, participants=participants))
+    return {"events": events}
+
+
+@router.post("/events")
+def admin_events_save(payload: EventRequest, _: None = Depends(require_admin)):
+    ts = store.now()
+    with store.connect() as conn:
+        if payload.id:
+            if conn.execute("SELECT 1 FROM events WHERE id = ?", (payload.id,)).fetchone() is None:
+                raise HTTPException(status_code=404, detail="Ивент не найден.")
+            conn.execute(
+                "UPDATE events SET title = ?, subtitle = ?, text = ?, prize_coins = ?, "
+                "prize_item = ?, prize_qty = ?, active = ?, updated = ? WHERE id = ?",
+                (
+                    payload.title.strip(), payload.subtitle.strip(), payload.text,
+                    payload.prizeCoins, payload.prizeItem.strip(), payload.prizeQty,
+                    int(payload.active), ts, payload.id,
+                ),
+            )
+            event_id = payload.id
+        else:
+            cur = conn.execute(
+                "INSERT INTO events(title, subtitle, text, prize_coins, prize_item, "
+                "prize_qty, active, created, updated) VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    payload.title.strip(), payload.subtitle.strip(), payload.text,
+                    payload.prizeCoins, payload.prizeItem.strip(), payload.prizeQty,
+                    int(payload.active), ts, ts,
+                ),
+            )
+            event_id = int(cur.lastrowid)
+    return {"success": True, "id": event_id}
+
+
+@router.delete("/events/{event_id}")
+def admin_events_delete(event_id: int, _: None = Depends(require_admin)):
+    with store.connect() as conn:
+        row = conn.execute("SELECT image FROM events WHERE id = ?", (event_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Ивент не найден.")
+        conn.execute("DELETE FROM event_joins WHERE event_id = ?", (event_id,))
+        conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
+    old = _event_image_file(event_id, row["image"] or "")
+    if old:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return {"success": True}
+
+
+@router.post("/events/{event_id}/image")
+def admin_events_image(event_id: int, payload: EventImageRequest, _: None = Depends(require_admin)):
+    raw, ext = _decode_event_image(payload.data)
+    with store.connect() as conn:
+        row = conn.execute("SELECT image FROM events WHERE id = ?", (event_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Ивент не найден.")
+        os.makedirs(EVENTS_DIR, exist_ok=True)
+        name = f"event-{event_id}.{ext}"
+        with open(os.path.join(EVENTS_DIR, name), "wb") as fh:
+            fh.write(raw)
+        conn.execute(
+            "UPDATE events SET image = ?, updated = ? WHERE id = ?", (name, store.now(), event_id)
+        )
+    old = _event_image_file(event_id, row["image"] or "")
+    if old and os.path.basename(old) != name:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return {"success": True, "imageUrl": f"{PUBLIC_API_BASE}/events/{event_id}/image"}
+
+
+@router.get("/events/{event_id}/participants")
+def admin_event_participants(event_id: int, _: None = Depends(require_admin)):
+    with store.connect() as conn:
+        rows = conn.execute(
+            """SELECT j.* FROM event_joins j JOIN events e ON e.id = j.event_id
+               WHERE j.event_id = ? ORDER BY j.created DESC LIMIT 500""",
+            (event_id,),
+        ).fetchall()
+    return {
+        "participants": [
+            {
+                "elyId": r["ely_id"],
+                "username": r["username"],
+                "joined": bool(r["joined"]),
+                "granted": bool(r["granted"]),
+                "coinsGiven": bool(r["coins_given"]),
+                "itemGiven": bool(r["item_given"]),
+                "created": r["created"],
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/events/{event_id}/prize")
+def admin_event_grant_prize(
+    event_id: int, payload: EventPrizeRequest, identity: dict = Depends(require_admin)
+):
+    """Выдать приз участнику: монеты сразу, предмет — в очередь моста на VDS."""
+    with store.connect() as conn:
+        event = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+        if event is None:
+            raise HTTPException(status_code=404, detail="Ивент не найден.")
+        join = conn.execute(
+            "SELECT * FROM event_joins WHERE event_id = ? AND ely_id = ?",
+            (event_id, payload.elyId),
+        ).fetchone()
+        if join is None or not join["joined"]:
+            raise HTTPException(status_code=404, detail="Игрок не участвует в этом ивенте.")
+        if join["granted"]:
+            raise HTTPException(status_code=409, detail="Приз уже выдан.")
+        coins = int(event["prize_coins"])
+        if coins > 0:
+            try:
+                store.adjust_coins(
+                    conn, join["ely_id"], coins, "event",
+                    f"Приз ивента «{event['title']}»", actor=identity.get("login", "admin"),
+                )
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        conn.execute(
+            "UPDATE event_joins SET granted = 1, coins_given = ?, item_given = 0 "
+            "WHERE event_id = ? AND ely_id = ?",
+            (1 if coins > 0 else 0, event_id, payload.elyId),
+        )
+    return {
+        "success": True,
+        "coins": coins,
+        "itemQueued": bool(event["prize_item"]),
+    }
+
+
+@public_router.get("/events")
+def public_events(request: Request):
+    """Активные ивенты для лаунчера; joined — только если есть личность запроса."""
+    ident = _identity_or_none(request)
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE active = 1 ORDER BY created DESC, id DESC LIMIT 20"
+        ).fetchall()
+        events = []
+        for row in rows:
+            participants = conn.execute(
+                "SELECT COUNT(*) AS n FROM event_joins WHERE event_id = ? AND joined = 1",
+                (row["id"],),
+            ).fetchone()["n"]
+            joined = False
+            if ident is not None:
+                joined = conn.execute(
+                    "SELECT 1 FROM event_joins WHERE event_id = ? AND ely_id = ? AND joined = 1",
+                    (row["id"], ident["elyId"]),
+                ).fetchone() is not None
+            events.append(_event_payload(row, participants=participants, joined=joined))
+    return {"available": True, "events": events}
+
+
+@public_router.get("/events/wins")
+def public_event_wins(request: Request):
+    """История призов игрока (выданные админом)."""
+    ident = ely_auth.resolve_identity(request)
+    with store.connect() as conn:
+        rows = conn.execute(
+            """SELECT j.event_id, j.item_given, e.title AS event_title, e.prize_coins,
+                      e.prize_item, e.prize_qty
+               FROM event_joins j JOIN events e ON e.id = j.event_id
+               WHERE j.ely_id = ? AND j.granted = 1 ORDER BY j.created DESC LIMIT 100""",
+            (ident["elyId"],),
+        ).fetchall()
+    return {
+        "available": True,
+        "wins": [
+            {
+                "eventId": r["event_id"],
+                "title": r["event_title"],
+                "coins": int(r["prize_coins"]),
+                "item": r["prize_item"],
+                "qty": int(r["prize_qty"]),
+                "itemGiven": bool(r["item_given"]),
+            }
+            for r in rows
+        ],
+    }
+
+
+@public_router.get("/events/{event_id}/image")
+def public_event_image(event_id: int):
+    with store.connect() as conn:
+        row = conn.execute("SELECT image FROM events WHERE id = ?", (event_id,)).fetchone()
+    path = _event_image_file(event_id, (row["image"] if row else "") or "")
+    if not path:
+        raise HTTPException(status_code=404, detail="Картинка не найдена.")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@public_router.post("/events/{event_id}/join")
+def public_event_join(event_id: int, request: Request):
+    _allow_write(request)
+    ident = ely_auth.resolve_identity(request)
+    with store.connect() as conn:
+        event = conn.execute("SELECT active FROM events WHERE id = ?", (event_id,)).fetchone()
+        if event is None or not event["active"]:
+            raise HTTPException(status_code=404, detail="Ивент не найден или уже завершён.")
+        if store.get_player(conn, ident["elyId"]) is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Сначала запуститесь в лаунчере — профиль создастся автоматически.",
+            )
+        conn.execute(
+            """INSERT INTO event_joins(event_id, ely_id, username, joined, created)
+               VALUES(?,?,?,1,?)
+               ON CONFLICT(event_id, ely_id) DO UPDATE SET joined = 1, username = excluded.username""",
+            (event_id, ident["elyId"], ident["username"], store.now()),
+        )
+    return {"success": True, "joined": True}
+
+
+@public_router.post("/events/{event_id}/leave")
+def public_event_leave(event_id: int, request: Request):
+    _allow_write(request)
+    ident = ely_auth.resolve_identity(request)
+    with store.connect() as conn:
+        # Запись не удаляем: история выданных призов должна остаться.
+        conn.execute(
+            "UPDATE event_joins SET joined = 0 WHERE event_id = ? AND ely_id = ?",
+            (event_id, ident["elyId"]),
+        )
+    return {"success": True, "joined": False}
+
+
+@public_router.get("/events/pending-items")
+def events_pending_items(token: str = ""):
+    """Очередь предметов для моста на VDS: скрипт выполняет `give` в консоли сервера."""
+    _require_bridge_token(token)
+    with store.connect() as conn:
+        rows = conn.execute(
+            """SELECT j.event_id, j.ely_id, j.username, e.prize_item AS item, e.prize_qty AS qty
+               FROM event_joins j JOIN events e ON e.id = j.event_id
+               WHERE j.granted = 1 AND j.item_given = 0 AND e.prize_item != ''
+               ORDER BY j.created ASC LIMIT 100"""
+        ).fetchall()
+    return {
+        "items": [
+            {
+                "eventId": r["event_id"],
+                "elyId": r["ely_id"],
+                "username": r["username"],
+                "item": r["item"],
+                "qty": max(1, int(r["qty"])),
+            }
+            for r in rows
+        ]
+    }
+
+
+@public_router.post("/events/items-done")
+def events_items_done(payload: EventItemsDoneRequest, request: Request):
+    """Мост отмечает выданные предметы (после успешного `give` в консоли)."""
+    _require_bridge_token(payload.token)
+    done = 0
+    with store.connect() as conn:
+        for item in payload.items:
+            event_id = item.get("eventId")
+            ely_id = str(item.get("elyId") or "")
+            if not isinstance(event_id, int) or not ely_id:
+                continue
+            cur = conn.execute(
+                "UPDATE event_joins SET item_given = 1 WHERE event_id = ? AND ely_id = ? AND granted = 1",
+                (event_id, ely_id),
+            )
+            done += cur.rowcount
+    return {"success": True, "done": done}
 
 
 @router.post("/join")

@@ -27,6 +27,8 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1,::1}
       # Разрешённые источники для CORS (GET-запросы). По умолчанию только страницы FenixCraft.
       - CORS_ORIGINS=${CORS_ORIGINS:-https://fenixcraft.ru,https://www.fenixcraft.ru}
+      # Токен моста наград на игровом VDS (выдача предметов ивентов через консоль сервера).
+      - EVENTS_BRIDGE_TOKEN=${EVENTS_BRIDGE_TOKEN:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/launcher/health')"]
       interval: 30s
